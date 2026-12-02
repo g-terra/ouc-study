@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.50.0](https://github.com/g-terra/ouc-study/compare/v0.49.1...v0.50.0) (2026-12-02)
+
+
+### Features
+
+* **web:** resume quizzes stopped midway and link each question to its source ([#235](https://github.com/g-terra/ouc-study/issues/235)) ([b95aaa1](https://github.com/g-terra/ouc-study/commit/b95aaa151931bad2963e5fb5fdc88809a7f80b1a))
+
 ## [0.49.1](https://github.com/g-terra/ouc-study/compare/v0.49.0...v0.49.1) (2026-11-19)
 
 
