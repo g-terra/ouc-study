@@ -120,7 +120,7 @@ const CITE = "Cite the material as docs/NOTE_FORMAT.md says under \"Sources\": u
   "and a `## Sources` list of everything used at the end. Take page numbers from the \"--- page N ---\" lines of the text copies, slides from \"--- slide N ---\" or a transcript's \"## Slide N\", times from a transcript's [mm:ss] stamps; never guess a spot.";
 
 // how a quiz question says where it comes from (docs/QUIZ_FORMAT.md, "Sources"); the app links each one under the question and its explanation
-const QUIZ_CITE = "Give every question \"sources\": a list of where its point comes from, as docs/QUIZ_FORMAT.md says under \"Sources\": file paths relative to the semester folder with the spot at the end " +
+const QUIZ_CITE = "Give every question \"sources\": one to three spots its point comes from (the most specific, never every file of the course), as docs/QUIZ_FORMAT.md says under \"Sources\": file paths relative to the semester folder with the spot at the end " +
   "(\"courses/…/Reading.pdf#page=4\", \"courses/…/Deck.pptx#slide=5\", \"courses/…/Lecture.mp4#t=12:03\"; for a recording that is only a link, its \"….transcript.md#t=12:03\"), or a web page (https://…) for what came from the web. " +
   "Take page numbers from the \"--- page N ---\" lines of the text copies, slides from \"--- slide N ---\" or a transcript's \"## Slide N\", times from a transcript's [mm:ss] stamps; never guess a spot. The explanation still teaches on its own: the sources are where to read more, not a replacement.";
 

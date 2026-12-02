@@ -184,6 +184,12 @@ test("each question can cite where it comes from, like notes do: a file with its
   assert.deepEqual(questionSources(quiz!, quiz!.questions[0]), { cited: true, paths: quiz!.questions[0].sources });
   assert.deepEqual(questionSources(quiz!, quiz!.questions[2]), { cited: false, paths: ["courses/AAA/01/Deck.pptx"] });
   assert.deepEqual(questionSources({ ...quiz!, sources: [] }, quiz!.questions[2]), { cited: false, paths: [] });
+  // a quiz made from a whole course's files says nothing about one question: no list of every file
+  const many = Array.from({ length: 25 }, (_, n) => `courses/AAA/${n}/Deck.pptx`);
+  assert.deepEqual(questionSources({ ...quiz!, sources: many }, quiz!.questions[2]), { cited: false, paths: [] });
+  assert.deepEqual(questionSources({ ...quiz!, sources: many.slice(0, 2) }, quiz!.questions[2]).paths.length, 2);
+  // and a question that cites too much shows the first few
+  assert.deepEqual(questionSources(quiz!, { sources: many }).paths, many.slice(0, 3));
 });
 
 test("a citation the app can't open is dropped with a warning", () => {

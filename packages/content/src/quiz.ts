@@ -85,11 +85,14 @@ function citations(v: unknown): { paths: string[]; dropped: number } {
 }
 
 /**
- * Where a question comes from: its own citations, or, for a quiz made before questions cited their material,
- * the files the whole quiz was made from (`cited: false`, so the app can say it's the material in general).
+ * Where a question comes from: its own citations (the first few), or, for a quiz made before questions cited their
+ * material, the files the whole quiz was made from (`cited: false`) when they're one or two; a list of a whole course's
+ * files says nothing about one question, so then there's none.
  */
 export function questionSources(quiz: Pick<Quiz, "sources">, q: Pick<QuizQuestion, "sources">): { cited: boolean; paths: string[] } {
-  return q.sources?.length ? { cited: true, paths: q.sources } : { cited: false, paths: quiz.sources.filter((x) => CITATION.test(x)) };
+  if (q.sources?.length) return { cited: true, paths: q.sources.slice(0, 3) };
+  const all = quiz.sources.filter((x) => CITATION.test(x));
+  return { cited: false, paths: all.length <= 2 ? all : [] };
 }
 
 /** The name the Make a quiz pop-up proposes: "Lecture 9 · <topic>" for one class, "<course> · Whole course" for the course. */
