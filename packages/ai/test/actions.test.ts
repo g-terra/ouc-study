@@ -86,10 +86,12 @@ test("quiz questions cite their material like notes do; an old quiz can get its 
     quizzes: [{ id: "AAA/week-01-old", code: "AAA", name: "week-01-old", scope: "lecture", section: 1, title: "Old", sources: [], questions: [] }] });
   for (const params of [{ course: "AAA", week: "1" }, { course: "AAA", topics: "Colours", web: "1" }]) {
     assert.match(buildPrompt({ root, semId: "S", data: quizData, action: "make-quiz", params, first: false }), /"sources"[\s\S]*#page=[\s\S]*#slide=[\s\S]*#t=/);
+    assert.match(buildPrompt({ root, semId: "S", data: quizData, action: "make-quiz", params, first: false }), /"concepts"/);
   }
   const old = buildPrompt({ root, semId: "S", data: quizData, action: "make-quiz", params: { course: "AAA", quiz: "AAA/week-01-old" }, first: false });
-  assert.match(old, /Add sources to the quiz semesters\/S\/quizzes\/AAA\/week-01-old\.json/);
+  assert.match(old, /Add sources and an overview of its concepts to the quiz semesters\/S\/quizzes\/AAA\/week-01-old\.json/);
   assert.match(old, /Don't change the questions, answers or explanations/);
+  assert.match(old, /"concepts"/);
   assert.match(old, /validate\.mjs semesters\/S\/quizzes\/AAA\/week-01-old\.json/);
   assert.throws(() => buildPrompt({ root, semId: "S", data: quizData, action: "make-quiz", params: { course: "AAA", quiz: "AAA/nope" } }), /No quiz AAA\/nope/);
 });

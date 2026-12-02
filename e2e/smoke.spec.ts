@@ -116,6 +116,36 @@ test("each question links to the material it comes from, and its explanation say
   await expect.poll(() => savedRun(page)).toBeUndefined();
 });
 
+test("you can go back to an answered question, and the end sums up the concepts the quiz covered", async ({ page }) => {
+  await page.goto(QUIZ);
+  await expect(page.getByRole("button", { name: "Previous question" })).toHaveCount(0);   // nothing before the first
+  await page.getByRole("radio", { name: "True" }).click();
+  await page.getByRole("button", { name: "Check answer" }).click();
+  await page.getByRole("button", { name: "Next question" }).click();
+  // back to question 1: it shows the answer given and the explanation, and can't be answered again
+  await page.getByRole("button", { name: "Previous question" }).click();
+  await expect(page.getByText("Question 1 of 3")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "True" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("radio", { name: "True" })).toBeDisabled();
+  await expect(page.getByText("Right!")).toBeVisible();
+  await page.getByRole("button", { name: "Next question" }).click();
+  await expect(page.getByText("Question 2 of 3")).toBeVisible();
+  await page.getByRole("radio", { name: "Your own semester" }).click();
+  await page.getByRole("button", { name: "Check answer" }).click();
+  await page.getByRole("button", { name: "Next question" }).click();
+  for (const name of ["Demo data", "App", "Smoke test"]) await page.getByRole("checkbox", { name }).click();
+  await page.getByRole("button", { name: "Check answer" }).click();
+  await page.getByRole("button", { name: "See my score" }).click();
+  // the concepts: the quiz's overview with how you did on each, and a topic only the questions name
+  const concepts = page.getByRole("region", { name: "Concepts in this quiz" });
+  await expect(concepts.getByRole("heading", { name: "What smoke tests are for" })).toBeVisible();
+  await expect(concepts).toContainText("Smoke tests open every page of the app");
+  await expect(concepts.getByRole("link", { name: "Demo lecture.pptx, slide 2" })).toBeVisible();
+  await expect(concepts.getByText("1 of 1 right").first()).toBeVisible();
+  await expect(concepts.getByRole("heading", { name: "Demo data" }).locator("xpath=..")).toContainText("0 of 1 right");
+  await expect(concepts.getByRole("heading", { name: "How it fits together" })).toBeVisible();
+});
+
 test("a quiz's progress can be reset; Make a quiz opens a pop-up; Remove asks first", async ({ page }) => {
   await page.goto(`${SEM}/quizzes/DEMO101/week-01-getting-started`);
   for (const pick of [page.getByRole("radio", { name: "True" }), page.getByRole("radio").first(), page.getByRole("checkbox").first()]) {

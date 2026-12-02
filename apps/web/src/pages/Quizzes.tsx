@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Course, Quiz, QuizQuestion, SemesterData } from "@ouc/content/types";
-import { isCorrect, pointsFor, questionSources, quizKey, resumeRun, seededRandom, shuffledOptions, type QuizAnswer } from "@ouc/content/quiz";
+import { isCorrect, pointsFor, questionSources, quizConcepts, quizKey, resumeRun, seededRandom, shuffledOptions, type QuizAnswer } from "@ouc/content/quiz";
 import { Link, enc, useRouter } from "../lib/router";
 import { courseMap } from "../lib/data";
 import { clearRun, pct, removeCourseQuizzes, removeQuiz, resetProgress, saveAttempt, saveRun, useAttempts } from "../lib/quiz";
@@ -44,6 +44,38 @@ function Sources({ sem, quiz, q, label, className, role }: { sem: string; quiz: 
         ? <Link key={l.title} to={l.to} target="_blank" title={l.title} className="underline decoration-line underline-offset-2 hover:decoration-current">{l.label}</Link>
         : <a key={l.title} href={l.to} target="_blank" rel="noreferrer" title={l.title} className="underline decoration-line underline-offset-2 hover:decoration-current">{l.label} ↗</a>)}
     </div>
+  );
+}
+
+/** The end of a quiz: the ideas it covered, each with a short summary, where to read more and how the student did on it. */
+function Concepts({ sem, rows }: { sem: string; rows: ReturnType<typeof quizConcepts> }) {
+  if (!rows.length) return null;
+  return (
+    <section aria-label="Concepts in this quiz" className="mb-8">
+      <SectionTitle>Concepts in this quiz</SectionTitle>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {rows.map((c) => {
+          const links = citationLinks(c.sources.slice(0, 3), sem);
+          return (
+            <Card key={c.name} className="p-4">
+              <div className="flex items-start justify-between gap-3">
+                <h3 className="font-semibold leading-snug">{c.name}</h3>
+                {c.total > 0 && <span className={cx("shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold", c.right === c.total ? "bg-ok-bg text-ok" : c.right === 0 ? "bg-bad-bg text-bad" : "bg-warn-bg text-warn")}>{c.right} of {c.total} right</span>}
+              </div>
+              {c.summary && <p className="mt-1 text-sm text-muted">{c.summary}</p>}
+              {links.length > 0 && (
+                <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+                  <BookOpen aria-hidden className={cx(INLINE, "text-muted")} />
+                  {links.map((l) => l.internal
+                    ? <Link key={l.title} to={l.to} target="_blank" title={l.title} className="underline decoration-line underline-offset-2 hover:decoration-current">{l.label}</Link>
+                    : <a key={l.title} href={l.to} target="_blank" rel="noreferrer" title={l.title} className="underline decoration-line underline-offset-2 hover:decoration-current">{l.label} ↗</a>)}
+                </div>
+              )}
+            </Card>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -207,6 +239,7 @@ export function QuizPage({ data, code, name }: { data: SemesterData; code: strin
   const [i, setI] = useState(0);
   const [answers, setAnswers] = useState<(QuizAnswer | undefined)[]>([]);
   const [checked, setChecked] = useState(false);
+  const [view, setView] = useState<number | null>(null);
   const [done, setDone] = useState(false);
   const [save, setSave] = useState<{ state: "saving" | "saved" | "failed"; error?: string; prevBest?: number }>();
   // where the student stopped last time: picked up once the saved progress has loaded, then saved as they go
@@ -231,11 +264,13 @@ export function QuizPage({ data, code, name }: { data: SemesterData; code: strin
   useEffect(() => { top.current?.scrollIntoView({ block: "nearest" }); }, [i, done]);
   if (!quiz || !course) return <Empty>Quiz not found. <Link to={`/${enc(data.id)}/quizzes`} className="underline">All quizzes</Link></Empty>;
 
-  const q = quiz.questions[i];
-  const answer = answers[i];
+  // `i` is the question being answered; `shown` the one on screen (an earlier one when the student went back)
+  const shown = view ?? i;
+  const q = quiz.questions[shown];
+  const answer = answers[shown];
   const results = quiz.questions.map((x, j) => isCorrect(x, answers[j]));
   const chosen = answer !== undefined && (!Array.isArray(answer) || answer.length > 0);
-  const restart = () => { setSalt(newSalt()); setI(0); setAnswers([]); setChecked(false); setDone(false); setSave(undefined); };
+  const restart = () => { setSalt(newSalt()); setI(0); setView(null); setAnswers([]); setChecked(false); setDone(false); setSave(undefined); };
   const startOver = () => { restart(); setLoaded("fresh"); clearRun(data.id, quiz.id); };
   const finish = async () => {
     setDone(true);
@@ -288,6 +323,7 @@ export function QuizPage({ data, code, name }: { data: SemesterData; code: strin
             <Link to={back} className="rounded-full border border-line px-4 py-2 text-sm font-semibold">All quizzes</Link>
           </div>
         </Card>
+        <Concepts sem={data.id} rows={quizConcepts(quiz, results)} />
         <SectionTitle right={score < total && <AskAiButton action="quiz-me" params={{ course: code, ...(quiz.section !== undefined ? { week: String(quiz.section) } : {}) }}>Go over it with the AI</AskAiButton>}>
           Your answers
         </SectionTitle>
@@ -306,12 +342,15 @@ export function QuizPage({ data, code, name }: { data: SemesterData; code: strin
   }
 
   const last = i === quiz.questions.length - 1;
-  const right = checked && results[i];
+  const review = shown < i;   // an answered question, shown again: read only
+  const shownChecked = review || checked;
+  const right = shownChecked && results[shown];
+  const btn = "rounded-full bg-ink px-5 py-2 text-sm font-semibold text-bg disabled:opacity-40";
   return (
     <div className="mx-auto max-w-3xl">
       {header}
       <div className="mb-2 flex items-center justify-between text-sm text-muted">
-        <span>Question {i + 1} of {quiz.questions.length}</span>
+        <span>Question {shown + 1} of {quiz.questions.length}</span>
         <span>{results.slice(0, checked ? i + 1 : i).filter(Boolean).length} right so far</span>
       </div>
       <div className="mb-6 h-1.5 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label="Quiz progress" aria-valuenow={i + (checked ? 1 : 0)} aria-valuemin={0} aria-valuemax={quiz.questions.length}>
@@ -324,21 +363,26 @@ export function QuizPage({ data, code, name }: { data: SemesterData; code: strin
         </div>
         <h2 className="mb-2 text-xl font-semibold leading-snug">{q.question}</h2>
         <Sources sem={data.id} quiz={quiz} q={q} className="mb-5" />
-        <Question q={q} order={orders[i] ?? []} answer={answer} checked={checked}
+        <Question q={q} order={orders[shown] ?? []} answer={answer} checked={shownChecked}
           setAnswer={(a) => setAnswers((all) => { const n = [...all]; n[i] = a; return n; })} />
-        {checked && (
+        {shownChecked && (
           <div className={cx("mt-5 rounded-xl px-4 py-3 text-sm", right ? "bg-ok-bg" : "bg-bad-bg")} role="status">
             <div className={cx("font-semibold", right ? "text-ok" : "text-bad")}>{right ? "Right!" : `Not quite. The answer: ${rightAnswer(q)}`}</div>
             {q.explanation && <p className="mt-1">{q.explanation}</p>}
             <Sources sem={data.id} quiz={quiz} q={q} label="Where this comes from" role="note" className="mt-2" />
           </div>
         )}
-        <div className="mt-6 flex justify-end">
-          {!checked
-            ? <button type="button" disabled={!chosen} onClick={() => setChecked(true)} className="rounded-full bg-ink px-5 py-2 text-sm font-semibold text-bg disabled:opacity-40">Check answer</button>
-            : last
-              ? <button type="button" onClick={finish} className="rounded-full bg-ink px-5 py-2 text-sm font-semibold text-bg">See my score</button>
-              : <button type="button" onClick={() => { setI(i + 1); setChecked(false); }} className="rounded-full bg-ink px-5 py-2 text-sm font-semibold text-bg">Next question →</button>}
+        <div className="mt-6 flex items-center justify-between gap-2">
+          {shown > 0
+            ? <button type="button" onClick={() => setView(shown - 1)} className="rounded-full border border-line px-4 py-2 text-sm font-semibold hover:bg-surface-2">← Previous question</button>
+            : <span />}
+          {review
+            ? <button type="button" onClick={() => setView(shown + 1 >= i ? null : shown + 1)} className={btn}>Next question →</button>
+            : !checked
+              ? <button type="button" disabled={!chosen} onClick={() => setChecked(true)} className={btn}>Check answer</button>
+              : last
+                ? <button type="button" onClick={finish} className={btn}>See my score</button>
+                : <button type="button" onClick={() => { setI(i + 1); setChecked(false); }} className={btn}>Next question →</button>}
         </div>
         </section>
       </Card>

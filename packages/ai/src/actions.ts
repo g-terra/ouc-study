@@ -122,15 +122,16 @@ const CITE = "Cite the material as docs/NOTE_FORMAT.md says under \"Sources\": u
 // how a quiz question says where it comes from (docs/QUIZ_FORMAT.md, "Sources"); the app links each one under the question and its explanation
 const QUIZ_CITE = "Give every question \"sources\": one to three spots its point comes from (the most specific, never every file of the course), as docs/QUIZ_FORMAT.md says under \"Sources\": file paths relative to the semester folder with the spot at the end " +
   "(\"courses/…/Reading.pdf#page=4\", \"courses/…/Deck.pptx#slide=5\", \"courses/…/Lecture.mp4#t=12:03\"; for a recording that is only a link, its \"….transcript.md#t=12:03\"), or a web page (https://…) for what came from the web. " +
-  "Take page numbers from the \"--- page N ---\" lines of the text copies, slides from \"--- slide N ---\" or a transcript's \"## Slide N\", times from a transcript's [mm:ss] stamps; never guess a spot. The explanation still teaches on its own: the sources are where to read more, not a replacement.";
+  "Take page numbers from the \"--- page N ---\" lines of the text copies, slides from \"--- slide N ---\" or a transcript's \"## Slide N\", times from a transcript's [mm:ss] stamps; never guess a spot. The explanation still teaches on its own: the sources are where to read more, not a replacement. " +
+  "Also give the quiz \"concepts\": an overview of the 3 to 8 ideas it covers, shown at the end of the quiz, each { \"name\", \"summary\" (2 to 4 sentences that teach the idea on its own), \"sources\" }; give each question the \"source\" label of the concept it tests (the concept's exact name).";
 
 /** The prompt that adds sources to a quiz made before its questions cited the material (Sync now does it in the background). */
 export function quizSourcesPrompt(semId: string, quiz: Pick<Quiz, "code" | "name" | "section" | "scope" | "sources">): string {
   const rel = `semesters/${semId}/quizzes/${quiz.code}/${quiz.name}.json`;
   const where = quiz.scope === "lecture" ? `eClass section ${quiz.section}'s files` : "the course's files";
-  return `Use the make-quiz skill. Add sources to the quiz ${rel} (${quiz.code}): for each question, find where its point comes from in ${where} in semesters/${semId}/courses/, their text copies in semesters/${semId}/text/ and the transcripts (*.transcript.md next to videos and narrated slides)` +
+  return `Use the make-quiz skill. Add sources and an overview of its concepts to the quiz ${rel} (${quiz.code}): for each question, find where its point comes from in ${where} in semesters/${semId}/courses/, their text copies in semesters/${semId}/text/ and the transcripts (*.transcript.md next to videos and narrated slides)` +
     `${quiz.sources.length ? `, starting with the files it was made from: ${quiz.sources.map((x) => `\`${x}\``).join(", ")}` : ""}. ${QUIZ_CITE} ` +
-    "Don't change the questions, answers or explanations; only add each question's \"sources\" (leave it out of a question the material doesn't cover). " +
+    "Don't change the questions, answers or explanations; only add what's missing: each question's \"sources\" (leave it out of a question the material doesn't cover), the quiz's \"concepts\" and each question's \"source\" label. " +
     `When done, run: node packages/ai/validate.mjs ${rel} and fix every error it reports.`;
 }
 

@@ -15,6 +15,11 @@ An AI makes them with the `make-quiz` skill. The course material (the downloaded
   "section": 4,
   "description": "Selective attention, bottlenecks and the cocktail-party effect.",
   "sources": ["courses/COS511-Cognitive-Psychology/04-Week-3.-September-28/What determines our attention_audio.pptx"],
+  "concepts": [
+    { "name": "Early vs late selection", "summary": "Where the attention filter sits. Early-selection models (Broadbent) filter on physical features before meaning is analysed; late-selection models analyse every message for meaning and select afterwards. Evidence that ignored messages are understood favours later selection.", "sources": ["courses/COS511-Cognitive-Psychology/04-Week-3.-September-28/What determines our attention_audio.pptx#slide=6-8"] },
+    { "name": "Cocktail-party effect", "summary": "Noticing your own name in a conversation you were ignoring. It shows unattended speech can still be processed for meaning." },
+    { "name": "Limits of attention", "summary": "What we miss because attention is limited: inattentional blindness (an unexpected object goes unseen) and the attentional blink (a second target shortly after a first is missed)." }
+  ],
   "questions": [
     {
       "type": "true-false",
@@ -80,11 +85,16 @@ Every question gives `sources`: where its point comes from, so the student can c
 Take page numbers from the `--- page N ---` lines of the text copies, slides from `--- slide N ---` or a transcript's `## Slide N`, times from a transcript's `[mm:ss]` stamps; never guess a spot. Leave `sources` out of a question nothing covers rather than citing something unrelated. The sources are where to read more: the explanation still teaches on its own.
 Cite one to three spots per question, the most specific ones (the app shows the first three). A quiz made before questions cited their material shows its top-level `sources` instead ("From the material") only when they are one or two files, otherwise nothing; and **Sync now** adds the citations in the background (one run per quiz, at most once a week).
 
+## Concepts
+
+`concepts` sums up the quiz at the end: the 3 to 8 ideas it covers, each with a `name`, a `summary` of 2 to 4 sentences that teaches the idea on its own, and optional `sources` (cited like a question's). Give each question the `source` label of the concept it tests, using the concept's exact `name`: the end of the quiz shows every concept with its summary, where to read more and how many of its questions the student got right. A quiz without `concepts` shows its questions' `source` labels instead, and **Sync now** adds the overview in the background along with the sources.
+
 ## Scoring
 
 - 10 points per right answer, plus 20 for a perfect score. Points add up over every attempt.
 - Each quiz shows the student's best score; a perfect best score marks it **mastered**.
 - The streak counts the days in a row with at least one finished quiz.
+- **Previous question** goes back to an answered question to read it again (its answer can't be changed).
 - A quiz stopped midway picks up at the same question with the same answers next time it's opened, until it's finished or the student presses **Start over**. If the quiz file changes meanwhile, it starts over.
 
 ## Check a quiz
