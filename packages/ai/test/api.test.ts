@@ -471,12 +471,16 @@ test("Sync now adds sources to the notes made before notes cited them, in the ba
 
 test("quizzes whose questions don't cite their material get sources added, once a week at most", () => {
   const q = (name: string, questions: object[]) => ({ id: `AAA/${name}`, code: "AAA", name, questions });
-  const quizzes = [q("old", [{ question: "A" }]), q("cited", [{ question: "A", sources: ["courses/A/x.pdf#page=2"] }, { question: "B" }]), q("tried", [{ question: "C" }])];
+  const quizzes = [q("old", [{ question: "A" }]), { ...q("cited", [{ question: "A", sources: ["courses/A/x.pdf#page=2"] }, { question: "B" }]), concepts: [{ name: "A", summary: "B" }] }, q("tried", [{ question: "C" }])];
   const now = new Date("2026-12-02T12:00:00Z");
   assert.deepEqual(needsQuizSources({ quizzes } as never, { "quiz-sources:AAA/tried": "2026-12-02T01:00:00Z" }, now).map((x) => x.id), ["AAA/old"]);
   assert.deepEqual(needsQuizSources({ quizzes } as never, { "quiz-sources:AAA/tried": "2026-11-28T01:00:00Z" }, now).map((x) => x.id), ["AAA/old"]);
   assert.deepEqual(needsQuizSources({ quizzes } as never, { "quiz-sources:AAA/tried": "2026-11-25T01:00:00Z" }, now).map((x) => x.id), ["AAA/old", "AAA/tried"]);
   assert.deepEqual(needsQuizSources({} as never), []);
+  // a quiz with sources but no overview of its concepts gets one added too
+  const noOverview = q("cited-no-concepts", [{ question: "A", sources: ["courses/A/x.pdf#page=2"] }]);
+  const done = { ...q("done", [{ question: "A", sources: ["courses/A/x.pdf#page=2"] }]), concepts: [{ name: "A", summary: "B" }] };
+  assert.deepEqual(needsQuizSources({ quizzes: [noOverview, done] } as never, {}, now).map((x) => x.id), ["AAA/cited-no-concepts"]);
 });
 
 test("Sync now adds sources to quizzes made before questions cited them, in the background", async () => {
@@ -494,7 +498,7 @@ test("Sync now adds sources to quizzes made before questions cited them, in the 
   while (!mw.prepIdle()) await new Promise((ok) => setTimeout(ok, 20));
   const chats = readdirSync(join(root, ".ouc/chats")).map((f) => JSON.parse(readFileSync(join(root, ".ouc/chats", f), "utf8")));
   assert.deepEqual(chats.map((c) => [c.action, c.quiz]), [["make-quiz", "semesters/S/quizzes/AAA/week-01-old.json"]]);
-  assert.match(chats[0].messages[0].prompt, /Add sources to the quiz semesters\/S\/quizzes\/AAA\/week-01-old\.json/);
+  assert.match(chats[0].messages[0].prompt, /Add sources and an overview of its concepts to the quiz semesters\/S\/quizzes\/AAA\/week-01-old\.json/);
   assert.equal(mw.catchUp().sources, 0);   // tried: not again this week
 });
 

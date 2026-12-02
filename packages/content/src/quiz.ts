@@ -2,7 +2,7 @@
  * Quizzes: the file format the AI writes (semesters/<id>/quizzes/<CODE>/<name>.json, see docs/QUIZ_FORMAT.md),
  * checking answers, and the points and streak the app shows. No Node imports: the web app uses it too.
  */
-import type { Quiz, QuizAttempt, QuizQuestion, QuizRun } from "./types.ts";
+import type { Quiz, QuizAttempt, QuizConcept, QuizQuestion, QuizRun } from "./types.ts";
 
 /** The quiz JSON as written, before it is checked. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -64,13 +64,19 @@ export function parseQuiz(src: string | Raw, where: { code: string; name: string
     if (pinned >= 0 && pinned !== options.length - 1) warnings.push(`${at}: put "${options[pinned].text}" last.`);
     questions.push({ type: q.type, ...base, options });
   });
+  const concepts: QuizConcept[] = (Array.isArray(d.concepts) ? d.concepts : []).flatMap((c: Raw) => {
+    const name = str(c?.name), summary = str(c?.summary);
+    if (!name || !summary) return [];
+    const cites = citations(c.sources).paths;
+    return [{ name, summary, ...(cites.length ? { sources: cites } : {}) }];
+  });
   if (errors.length) return { errors, warnings };
   return {
     quiz: {
       id: `${where.code}/${where.name}`, code: where.code, name: where.name, title, scope: scope!,
       section: scope === "lecture" ? section : undefined, description: str(d.description) || undefined,
       by: str(d.by) || undefined, created: str(d.created) || undefined,
-      sources: Array.isArray(d.sources) ? d.sources.map(str).filter(Boolean) : [], questions,
+      sources: Array.isArray(d.sources) ? d.sources.map(str).filter(Boolean) : [], ...(concepts.length ? { concepts } : {}), questions,
     },
     errors, warnings,
   };
@@ -93,6 +99,26 @@ export function questionSources(quiz: Pick<Quiz, "sources">, q: Pick<QuizQuestio
   if (q.sources?.length) return { cited: true, paths: q.sources.slice(0, 3) };
   const all = quiz.sources.filter((x) => CITATION.test(x));
   return { cited: false, paths: all.length <= 2 ? all : [] };
+}
+
+/**
+ * The concepts a quiz covered, for the end of the quiz: its overview ("concepts") with how many of each concept's
+ * questions the student got right (questions join a concept by their "source" label, in any case). A label the overview
+ * doesn't name, or every label of a quiz with no overview, gets a row of its own with the sources its questions cite.
+ */
+export function quizConcepts(quiz: Pick<Quiz, "concepts" | "questions">, results: boolean[]): { name: string; summary?: string; sources: string[]; right: number; total: number }[] {
+  type Row = { name: string; summary?: string; sources: string[]; right: number; total: number };
+  const rows: Row[] = (quiz.concepts ?? []).map((c) => ({ name: c.name, summary: c.summary, sources: c.sources ?? [], right: 0, total: 0 }));
+  quiz.questions.forEach((q, j) => {
+    if (!q.source) return;
+    let row = rows.find((r) => r.name.toLowerCase() === q.source!.toLowerCase());
+    if (!row) rows.push(row = { name: q.source, sources: [], right: 0, total: 0 });
+    row.total++;
+    if (results[j]) row.right++;
+    // a row the overview doesn't sum up collects what its questions cite
+    if (row.summary === undefined) row.sources = [...new Set([...row.sources, ...(q.sources ?? [])])];
+  });
+  return rows;
 }
 
 /** The name the Make a quiz pop-up proposes: "Lecture 9 · <topic>" for one class, "<course> · Whole course" for the course. */

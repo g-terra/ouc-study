@@ -225,11 +225,12 @@ export function needsSources(data: Pick<SemesterData, "notes">, tried: Record<st
 }
 
 /**
- * Quizzes made before their questions cited the material (no question has "sources"), skipping ones tried in the last
+ * Quizzes made before their questions cited the material (no question has "sources") or before quizzes summed up their
+ * concepts (no "concepts"), skipping ones tried in the last
  * week (a quiz from the web alone may have nothing in the material to cite).
  */
 export function needsQuizSources(data: Pick<SemesterData, "quizzes">, tried: Record<string, string> = {}, now = new Date()): Quiz[] {
-  return (data.quizzes ?? []).filter((q) => !q.questions.some((x) => x.sources?.length)
+  return (data.quizzes ?? []).filter((q) => (!q.questions.some((x) => x.sources?.length) || !q.concepts?.length)
     && !(tried[`quiz-sources:${q.id}`] && now.getTime() - new Date(tried[`quiz-sources:${q.id}`]!).getTime() < 7 * 24 * 3600_000));
 }
 

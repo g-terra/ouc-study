@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isCorrect, makeAttempt, makeRun, parseQuiz, pointsFor, proposedCustomQuizName, proposedQuizName, questionSources, quizKey, quizStats, resumeRun, seededRandom, shuffledOptions } from "../src/quiz.ts";
+import { isCorrect, makeAttempt, quizConcepts, makeRun, parseQuiz, pointsFor, proposedCustomQuizName, proposedQuizName, questionSources, quizKey, quizStats, resumeRun, seededRandom, shuffledOptions } from "../src/quiz.ts";
 import { addAttempt, attemptsFile, clearRun, readAttempts, readRuns, removeCourseQuizzes, removeQuiz, resetAttempts, saveRun } from "../src/quiz-store.ts";
 import type { QuizAttempt, QuizQuestion } from "../src/types.ts";
 
@@ -244,4 +244,29 @@ test("progress is saved in quizzes/in-progress.json, and finishing, resetting or
   writeFileSync(join(dir, "quizzes/in-progress.json"), "{ broken");
   assert.deepEqual(readRuns(dir), {});
   assert.throws(() => clearRun(dir, "../x"), /Bad quiz id/);
+});
+
+test("a quiz can sum up its concepts; the end of the quiz shows each with how the student did on it", () => {
+  const withConcepts = { ...QUIZ, concepts: [
+    { name: "Slide 1", summary: "What the first slide is about, in a sentence or two.", sources: ["courses/AAA/01/Deck.pptx#slide=1"] },
+    { name: "slide 2", summary: "  The second idea.  " },
+    { name: "", summary: "no name: dropped" },
+    "not an object",
+  ] };
+  const { quiz, warnings } = parseQuiz(withConcepts, where);
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(quiz?.concepts, [
+    { name: "Slide 1", summary: "What the first slide is about, in a sentence or two.", sources: ["courses/AAA/01/Deck.pptx#slide=1"] },
+    { name: "slide 2", summary: "The second idea." },
+  ]);
+  // questions join a concept by their "source" label (any case); one the overview doesn't name gets its own row
+  assert.deepEqual(quizConcepts(quiz!, [true, false, true]), [
+    { name: "Slide 1", summary: "What the first slide is about, in a sentence or two.", sources: ["courses/AAA/01/Deck.pptx#slide=1"], right: 1, total: 1 },
+    { name: "slide 2", summary: "The second idea.", sources: [], right: 0, total: 1 },
+    { name: "slide 3", sources: [], right: 1, total: 1 },
+  ]);
+  // an older quiz without an overview: its questions' topic labels, with their sources
+  const { quiz: old } = parseQuiz({ ...QUIZ, questions: [{ ...QUIZ.questions[0], source: "Colour", sources: ["courses/AAA/x.pdf#page=2"] }, { ...QUIZ.questions[1], source: "colour" }, { ...QUIZ.questions[2], source: undefined }] }, where);
+  assert.deepEqual(quizConcepts(old!, [true, true, false]), [{ name: "Colour", sources: ["courses/AAA/x.pdf#page=2"], right: 2, total: 2 }]);
+  assert.equal(parseQuiz(QUIZ, where).quiz?.concepts, undefined);
 });

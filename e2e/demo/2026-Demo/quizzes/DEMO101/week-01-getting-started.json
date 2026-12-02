@@ -9,6 +9,19 @@
   "sources": [
     "notes/DEMO101/week-01-getting-started.md"
   ],
+  "concepts": [
+    {
+      "name": "What smoke tests are for",
+      "summary": "Smoke tests open every page of the app and check it shows something useful, so a broken page is caught before a release goes out.",
+      "sources": [
+        "courses/DEMO101-Demo-Studies/01-Week-1-Getting-started/Demo lecture.pptx#slide=2"
+      ]
+    },
+    {
+      "name": "Demo data",
+      "summary": "The tests run on a small made-up semester copied to a temporary folder, never on your own files or on eClass."
+    }
+  ],
   "questions": [
     {
       "type": "true-false",

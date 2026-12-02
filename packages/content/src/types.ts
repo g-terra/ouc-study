@@ -190,6 +190,7 @@ export type QuizQuestion = { question: string; explanation?: string; source?: st
   | { type: "true-false"; answer: boolean }
   | { type: "single" | "multiple"; options: { text: string; correct: boolean }[] }
 );
+export interface QuizConcept { name: string; summary: string; sources?: string[] }
 export interface Quiz {
   id: string;             // "COS511/lecture-03-attention"
   code: string;
@@ -201,6 +202,8 @@ export interface Quiz {
   by?: string;            // the AI that made it
   created?: string;       // ISO datetime
   sources: string[];      // the material it was made from, relative to the semester folder
+  /** the ideas it covers, summed up for the end of the quiz; questions join one by their "source" label */
+  concepts?: QuizConcept[];
   questions: QuizQuestion[];
 }
 /** One finished attempt (semesters/<id>/quizzes/attempts.json, saved by the app; never committed). */
