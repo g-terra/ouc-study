@@ -469,12 +469,13 @@ test("Sync now adds sources to the notes made before notes cited them, in the ba
   assert.equal(mw.catchUp().sources, 0);   // tried today: not again until tomorrow
 });
 
-test("quizzes whose questions don't cite their material get sources added, once a day at most", () => {
+test("quizzes whose questions don't cite their material get sources added, once a week at most", () => {
   const q = (name: string, questions: object[]) => ({ id: `AAA/${name}`, code: "AAA", name, questions });
   const quizzes = [q("old", [{ question: "A" }]), q("cited", [{ question: "A", sources: ["courses/A/x.pdf#page=2"] }, { question: "B" }]), q("tried", [{ question: "C" }])];
   const now = new Date("2026-12-02T12:00:00Z");
   assert.deepEqual(needsQuizSources({ quizzes } as never, { "quiz-sources:AAA/tried": "2026-12-02T01:00:00Z" }, now).map((x) => x.id), ["AAA/old"]);
-  assert.deepEqual(needsQuizSources({ quizzes } as never, { "quiz-sources:AAA/tried": "2026-12-01T01:00:00Z" }, now).map((x) => x.id), ["AAA/old", "AAA/tried"]);
+  assert.deepEqual(needsQuizSources({ quizzes } as never, { "quiz-sources:AAA/tried": "2026-11-28T01:00:00Z" }, now).map((x) => x.id), ["AAA/old"]);
+  assert.deepEqual(needsQuizSources({ quizzes } as never, { "quiz-sources:AAA/tried": "2026-11-25T01:00:00Z" }, now).map((x) => x.id), ["AAA/old", "AAA/tried"]);
   assert.deepEqual(needsQuizSources({} as never), []);
 });
 
@@ -494,7 +495,7 @@ test("Sync now adds sources to quizzes made before questions cited them, in the 
   const chats = readdirSync(join(root, ".ouc/chats")).map((f) => JSON.parse(readFileSync(join(root, ".ouc/chats", f), "utf8")));
   assert.deepEqual(chats.map((c) => [c.action, c.quiz]), [["make-quiz", "semesters/S/quizzes/AAA/week-01-old.json"]]);
   assert.match(chats[0].messages[0].prompt, /Add sources to the quiz semesters\/S\/quizzes\/AAA\/week-01-old\.json/);
-  assert.equal(mw.catchUp().sources, 0);   // tried today: not again until tomorrow
+  assert.equal(mw.catchUp().sources, 0);   // tried: not again this week
 });
 
 test("Sync now: the videos of the weeks about to get notes are transcribed first", async () => {

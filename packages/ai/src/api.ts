@@ -224,10 +224,13 @@ export function needsSources(data: Pick<SemesterData, "notes">, tried: Record<st
     && !(tried[`sources:${n.code}/${n.slug}`] && now.getTime() - new Date(tried[`sources:${n.code}/${n.slug}`]!).getTime() < 24 * 3600_000));
 }
 
-/** Quizzes made before their questions cited the material (no question has "sources"), skipping ones tried in the last day. */
+/**
+ * Quizzes made before their questions cited the material (no question has "sources"), skipping ones tried in the last
+ * week (a quiz from the web alone may have nothing in the material to cite).
+ */
 export function needsQuizSources(data: Pick<SemesterData, "quizzes">, tried: Record<string, string> = {}, now = new Date()): Quiz[] {
   return (data.quizzes ?? []).filter((q) => !q.questions.some((x) => x.sources?.length)
-    && !(tried[`quiz-sources:${q.id}`] && now.getTime() - new Date(tried[`quiz-sources:${q.id}`]!).getTime() < 24 * 3600_000));
+    && !(tried[`quiz-sources:${q.id}`] && now.getTime() - new Date(tried[`quiz-sources:${q.id}`]!).getTime() < 7 * 24 * 3600_000));
 }
 
 // ---------- quizzes (semesters/<id>/quizzes/<CODE>/<name>.json) ----------
@@ -485,7 +488,7 @@ export function createAiApi(root: string, opts: AiApiOptions = {}): AiApi {
    * app starts and after each rebuild) and, when asked (Sync now), notes for every week that has files
    * and no note (one run per course) and quizzes for every class with material and no quiz (one run
    * per class, unless "autoQuiz": false), then sources for notes and quizzes made before they cited the material (one run per
-   * note or quiz, once a day at most). An explicit request ignores "autoPrep": false and recent attempts.
+   * note, once a day at most, or quiz, once a week). An explicit request ignores "autoPrep": false and recent attempts.
    */
   async function catchUp({ notes = false, force = false } = {}) {
     if (prep.busy) { prep.again = true; prep.notes ||= notes; prep.force ||= force; return; }
