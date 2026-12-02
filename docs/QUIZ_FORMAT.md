@@ -78,7 +78,7 @@ Every question gives `sources`: where its point comes from, so the student can c
 | A web page (quizzes allowed to use the web) | `https://…` | the page |
 
 Take page numbers from the `--- page N ---` lines of the text copies, slides from `--- slide N ---` or a transcript's `## Slide N`, times from a transcript's `[mm:ss]` stamps; never guess a spot. Leave `sources` out of a question nothing covers rather than citing something unrelated. The sources are where to read more: the explanation still teaches on its own.
-A quiz made before questions cited their material shows the files in its top-level `sources` instead ("From the material"), and **Sync now** adds the citations in the background (one run per quiz, at most once a week).
+Cite one to three spots per question, the most specific ones (the app shows the first three). A quiz made before questions cited their material shows its top-level `sources` instead ("From the material") only when they are one or two files, otherwise nothing; and **Sync now** adds the citations in the background (one run per quiz, at most once a week).
 
 ## Scoring
 
