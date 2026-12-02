@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.50.1](https://github.com/g-terra/ouc-study/compare/v0.50.0...v0.50.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **web:** show only a question's own sources, not every file of the course ([#237](https://github.com/g-terra/ouc-study/issues/237)) ([6ee96a5](https://github.com/g-terra/ouc-study/commit/6ee96a52ff6df4174985e5969ba4333e67e2a626))
+
 ## [0.50.0](https://github.com/g-terra/ouc-study/compare/v0.49.1...v0.50.0) (2026-12-02)
 
 
