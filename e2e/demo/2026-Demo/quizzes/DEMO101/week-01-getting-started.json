@@ -15,7 +15,10 @@
       "question": "The smoke tests open every page of the app.",
       "answer": true,
       "explanation": "The point of the smoke tests is to catch a broken page before a release, so they open every page of the app and check that it shows something useful. If a page crashed or came up empty, the test would fail and the release would wait.",
-      "source": "What smoke tests are for"
+      "source": "What smoke tests are for",
+      "sources": [
+        "courses/DEMO101-Demo-Studies/01-Week-1-Getting-started/Demo lecture.pptx#slide=2"
+      ]
     },
     {
       "type": "single",
@@ -35,7 +38,11 @@
         }
       ],
       "explanation": "They run on a small made-up semester that is copied to a temporary folder first. Your own semester is never used, so a test can't change or leak your notes or scores, and eClass is never contacted, so the tests work without a key or a network.",
-      "source": "Demo data"
+      "source": "Demo data",
+      "sources": [
+        "courses/DEMO101-Demo-Studies/01-Week-1-Getting-started/Demo reading.pdf#page=1",
+        "https://example.org/smoke-testing"
+      ]
     },
     {
       "type": "multiple",

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Course, Quiz, QuizQuestion, SemesterData } from "@ouc/content/types";
-import { isCorrect, pointsFor, seededRandom, shuffledOptions, type QuizAnswer } from "@ouc/content/quiz";
+import { isCorrect, pointsFor, questionSources, quizKey, resumeRun, seededRandom, shuffledOptions, type QuizAnswer } from "@ouc/content/quiz";
 import { Link, enc, useRouter } from "../lib/router";
 import { courseMap } from "../lib/data";
-import { pct, removeCourseQuizzes, removeQuiz, resetProgress, saveAttempt, useAttempts } from "../lib/quiz";
+import { clearRun, pct, removeCourseQuizzes, removeQuiz, resetProgress, saveAttempt, saveRun, useAttempts } from "../lib/quiz";
+import { citationLinks } from "../lib/links";
+import { BookOpen, INLINE } from "../components/icons";
 import { Card, CourseBadge, CourseDot, Empty, PageHeader, ProgressRing, SectionTitle, cx } from "../components/ui";
 import { AskAiButton } from "../components/Assistant";
 import { MakeQuizButton, QuizJobs } from "../components/MakeQuiz";
@@ -22,6 +24,28 @@ export async function confirmRemoveAll(sem: string, c: Pick<Course, "code" | "sh
   try { await removeCourseQuizzes(sem, c.code); return true; } catch (e) { window.alert((e as Error).message); return false; }
 }
 const smallBtn = "rounded-full px-2.5 py-1 text-xs text-muted hover:bg-surface-2 hover:text-ink";
+
+/** "In progress · question 4 of 10": a quiz stopped midway. */
+export const inProgress = (run: { current: number }, q: Pick<Quiz, "questions">) => `In progress · question ${run.current + 1} of ${q.questions.length}`;
+
+/**
+ * Where a question comes from: links that open the material at the cited page, slide or moment (in a new tab,
+ * so the quiz stays where it is). A quiz made before questions cited their material links the files it was made from.
+ */
+function Sources({ sem, quiz, q, label, className, role }: { sem: string; quiz: Quiz; q: QuizQuestion; label?: string; className?: string; role?: string }) {
+  const { cited, paths } = questionSources(quiz, q);
+  const links = citationLinks(paths, sem);
+  if (!links.length) return null;
+  const title = label ?? (cited ? "Check it in the material" : "From the material");
+  return (
+    <div role={role} aria-label={role ? title : undefined} className={cx("flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm", className)}>
+      <span className="text-muted"><BookOpen aria-hidden className={INLINE} /> {title}:</span>
+      {links.map((l) => l.internal
+        ? <Link key={l.title} to={l.to} target="_blank" title={l.title} className="underline decoration-line underline-offset-2 hover:decoration-current">{l.label}</Link>
+        : <a key={l.title} href={l.to} target="_blank" rel="noreferrer" title={l.title} className="underline decoration-line underline-offset-2 hover:decoration-current">{l.label} ↗</a>)}
+    </div>
+  );
+}
 
 export const quizHref = (sem: string, q: Pick<Quiz, "code" | "name">) => `/${enc(sem)}/quizzes/${enc(q.code)}/${enc(q.name)}`;
 /** "Whole course" or the week's label. */
@@ -58,7 +82,7 @@ export function QuizStatsRow({ data }: { data: SemesterData }) {
 export function QuizzesPage({ data }: { data: SemesterData }) {
   const [filter, setFilter] = useState("all");
   const C = courseMap(data);
-  const { stats, state } = useAttempts(data.id);
+  const { stats, state, runs } = useAttempts(data.id);
   const quizzes = data.quizzes ?? [];
   const courses = data.courses.filter((c) => filter === "all" || c.code === filter);
   return (
@@ -92,6 +116,7 @@ export function QuizzesPage({ data }: { data: SemesterData }) {
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {list.map((q) => {
                   const b = stats.best[q.id];
+                  const run = resumeRun(q, runs[q.id]);
                   return (
                     <Card key={q.id} className="relative flex h-full flex-col overflow-hidden transition hover:-translate-y-0.5 hover:border-muted">
                       <div className="absolute inset-x-0 top-0 h-1" style={{ background: c.color }} />
@@ -100,12 +125,14 @@ export function QuizzesPage({ data }: { data: SemesterData }) {
                           <div className="mb-1 text-xs text-muted">{quizScopeLabel(q, c)} · {q.questions.length} questions</div>
                           <div className="font-serif text-lg font-semibold leading-snug">{q.title}</div>
                           <div className="mt-2 text-xs text-muted">
-                            {b ? <>Best {b.score}/{b.total} · {b.attempts} {b.attempts === 1 ? "try" : "tries"}{b.pct === 1 && <span className="ml-1.5 rounded-full bg-ok-bg px-2 py-0.5 font-semibold text-ok">⭐ Mastered</span>}</> : "Not played yet"}
+                            {run && <span className="mr-1.5 rounded-full bg-warn-bg px-2 py-0.5 font-semibold text-warn">{inProgress(run, q)}</span>}
+                            {b ? <>Best {b.score}/{b.total} · {b.attempts} {b.attempts === 1 ? "try" : "tries"}{b.pct === 1 && <span className="ml-1.5 rounded-full bg-ok-bg px-2 py-0.5 font-semibold text-ok">⭐ Mastered</span>}</> : !run && "Not played yet"}
                           </div>
                         </div>
                         <ProgressRing value={b?.pct ?? 0} color={c.color} label={b ? pct(b.pct) : "–"} />
                       </Link>
                       <div className="flex justify-end gap-1 px-3 pb-2">
+                        {run && <button type="button" className={smallBtn} onClick={() => clearRun(data.id, q.id)}>Start over</button>}
                         {b && <button type="button" className={smallBtn} onClick={() => confirmReset(data.id, q)}>↺ Reset progress</button>}
                         <button type="button" className={smallBtn} onClick={() => confirmRemove(data.id, q)}>🗑 Remove</button>
                       </div>
@@ -169,18 +196,37 @@ const rightAnswer = (q: QuizQuestion) => q.type === "true-false" ? (q.answer ? "
 export function QuizPage({ data, code, name }: { data: SemesterData; code: string; name: string }) {
   const quiz = (data.quizzes ?? []).find((q) => q.code === code && q.name === name);
   const course = courseMap(data)[code];
-  const { stats } = useAttempts(data.id);
+  const { stats, state, runs } = useAttempts(data.id);
   const { navigate } = useRouter();
-  const [round, setRound] = useState(0);
-  // shuffled once per visit and round: the app's data refreshes (sync, AI work) hand over a new quiz object, and the options must not move
-  const [salt] = useState(() => Math.random().toString(36).slice(2));
+  // shuffled once per visit and try: the app's data refreshes (sync, AI work) hand over a new quiz object, and the options must not move
+  // (a quiz picked up later keeps the order it had: the salt is saved with the progress)
+  const newSalt = () => Math.random().toString(36).slice(2);
+  const [salt, setSalt] = useState(newSalt);
   const orders = useMemo(() => quiz?.questions.map((q, j) => (q.type === "true-false" ? []
-    : shuffledOptions(q.options.length, q.options.map((o) => o.text), seededRandom(`${salt}:${round}:${j}:${q.question}`)))) ?? [], [quiz, round, salt]);
+    : shuffledOptions(q.options.length, q.options.map((o) => o.text), seededRandom(`${salt}:${j}:${q.question}`)))) ?? [], [quiz, salt]);
   const [i, setI] = useState(0);
   const [answers, setAnswers] = useState<(QuizAnswer | undefined)[]>([]);
   const [checked, setChecked] = useState(false);
   const [done, setDone] = useState(false);
   const [save, setSave] = useState<{ state: "saving" | "saved" | "failed"; error?: string; prevBest?: number }>();
+  // where the student stopped last time: picked up once the saved progress has loaded, then saved as they go
+  const [loaded, setLoaded] = useState<"waiting" | "fresh" | "resumed">("waiting");
+  const key = useMemo(() => (quiz ? quizKey(quiz) : ""), [quiz]);
+  useEffect(() => {
+    if (loaded !== "waiting" || state === "loading" || !quiz) return;
+    const run = resumeRun(quiz, runs[quiz.id]);
+    if (run) {
+      setSalt(run.salt); setI(run.current); setChecked(run.checked);
+      setAnswers(run.answers.map((a) => a ?? undefined));
+    }
+    setLoaded(run ? "resumed" : "fresh");
+  }, [loaded, state, quiz, runs]);
+  const started = answers.some((a) => a !== undefined) || i > 0;
+  useEffect(() => {
+    if (loaded === "waiting" || done || !quiz || !started) return;
+    const t = window.setTimeout(() => saveRun(data.id, { quiz: quiz.id, key, salt, current: i, checked, answers: answers.map((a) => a ?? null) }), 300);
+    return () => window.clearTimeout(t);
+  }, [loaded, done, quiz, key, salt, i, checked, answers, started, data.id]);
   const top = useRef<HTMLDivElement>(null);
   useEffect(() => { top.current?.scrollIntoView({ block: "nearest" }); }, [i, done]);
   if (!quiz || !course) return <Empty>Quiz not found. <Link to={`/${enc(data.id)}/quizzes`} className="underline">All quizzes</Link></Empty>;
@@ -189,7 +235,8 @@ export function QuizPage({ data, code, name }: { data: SemesterData; code: strin
   const answer = answers[i];
   const results = quiz.questions.map((x, j) => isCorrect(x, answers[j]));
   const chosen = answer !== undefined && (!Array.isArray(answer) || answer.length > 0);
-  const restart = () => { setRound((r) => r + 1); setI(0); setAnswers([]); setChecked(false); setDone(false); setSave(undefined); };
+  const restart = () => { setSalt(newSalt()); setI(0); setAnswers([]); setChecked(false); setDone(false); setSave(undefined); };
+  const startOver = () => { restart(); setLoaded("fresh"); clearRun(data.id, quiz.id); };
   const finish = async () => {
     setDone(true);
     const prevBest = stats.best[quiz.id]?.pct;
@@ -205,12 +252,14 @@ export function QuizPage({ data, code, name }: { data: SemesterData; code: strin
         <Link to={`/${enc(data.id)}/courses/${enc(code)}${quiz.section !== undefined ? `#w${quiz.section}` : ""}`}><CourseBadge course={course} size="md" /></Link>
         <span>{quizScopeLabel(quiz, course)}</span>
         <span className="ml-auto flex gap-1">
+          {!done && started && <button type="button" className={smallBtn} onClick={startOver}>Start over</button>}
           {stats.best[quiz.id] && <button type="button" className={smallBtn} onClick={async () => { if (await confirmReset(data.id, quiz)) restart(); }}>↺ Reset progress</button>}
           <button type="button" className={smallBtn} onClick={async () => { if (await confirmRemove(data.id, quiz)) navigate(back); }}>🗑 Remove quiz</button>
         </span>
       </div>
       <h1 className="font-serif text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">{quiz.title}</h1>
       {quiz.description && <p className="mt-2 text-muted">{quiz.description}</p>}
+      {loaded === "resumed" && started && !done && <p className="mt-3 rounded-xl bg-surface-2 px-4 py-2 text-sm">Picked up where you left off. Press “Start over” to begin again.</p>}
     </div>
   );
 
@@ -248,6 +297,7 @@ export function QuizPage({ data, code, name }: { data: SemesterData; code: strin
               <div className="flex gap-2"><span aria-hidden>{results[j] ? "✅" : "❌"}</span><span className="font-semibold">{x.question}</span></div>
               {!results[j] && <div className="mt-1 pl-7">Answer: <b>{rightAnswer(x)}</b></div>}
               {x.explanation && <div className="mt-1 pl-7 text-muted">{x.explanation}</div>}
+              <Sources sem={data.id} quiz={quiz} q={x} label="Where this comes from" className="mt-1 pl-7" />
             </li>
           ))}
         </ol>
@@ -268,16 +318,19 @@ export function QuizPage({ data, code, name }: { data: SemesterData; code: strin
         <div className="h-full transition-[width] duration-300" style={{ width: `${((i + (checked ? 1 : 0)) / quiz.questions.length) * 100}%`, background: course.color }} />
       </div>
       <Card className="p-6">
+        <section aria-label="Question">
         <div className="mb-1 text-xs font-semibold uppercase tracking-[0.12em] text-muted">
           {q.type === "true-false" ? "True or false" : q.type === "multiple" ? "Select all that apply" : "Choose one"}
         </div>
-        <h2 className="mb-5 text-xl font-semibold leading-snug">{q.question}</h2>
+        <h2 className="mb-2 text-xl font-semibold leading-snug">{q.question}</h2>
+        <Sources sem={data.id} quiz={quiz} q={q} className="mb-5" />
         <Question q={q} order={orders[i] ?? []} answer={answer} checked={checked}
           setAnswer={(a) => setAnswers((all) => { const n = [...all]; n[i] = a; return n; })} />
         {checked && (
           <div className={cx("mt-5 rounded-xl px-4 py-3 text-sm", right ? "bg-ok-bg" : "bg-bad-bg")} role="status">
             <div className={cx("font-semibold", right ? "text-ok" : "text-bad")}>{right ? "Right!" : `Not quite. The answer: ${rightAnswer(q)}`}</div>
             {q.explanation && <p className="mt-1">{q.explanation}</p>}
+            <Sources sem={data.id} quiz={quiz} q={q} label="Where this comes from" role="note" className="mt-2" />
           </div>
         )}
         <div className="mt-6 flex justify-end">
@@ -287,6 +340,7 @@ export function QuizPage({ data, code, name }: { data: SemesterData; code: strin
               ? <button type="button" onClick={finish} className="rounded-full bg-ink px-5 py-2 text-sm font-semibold text-bg">See my score</button>
               : <button type="button" onClick={() => { setI(i + 1); setChecked(false); }} className="rounded-full bg-ink px-5 py-2 text-sm font-semibold text-bg">Next question →</button>}
         </div>
+        </section>
       </Card>
     </div>
   );

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fileLink, linkLabel, linkPaths, panoptoAt, pdfPage, transcriptPage, videoPage } from "../src/lib/links.ts";
+import { citationLinks, fileLink, linkLabel, linkPaths, panoptoAt, pdfPage, transcriptPage, videoPage } from "../src/lib/links.ts";
 
 const VIDEO = "/files/2026-Fall/courses/COS512-AI/01-Week-1/Video-1/What%20is%20AI.mp4";
 
@@ -56,4 +56,13 @@ test("citations in a note's Markdown become links that say where they point", ()
 test("a Panopto recording opens at a moment", () => {
   assert.equal(panoptoAt("https://video.example.cy/Panopto/Pages/Viewer.aspx?id=x", 723.4), "https://video.example.cy/Panopto/Pages/Viewer.aspx?id=x&start=723");
   assert.equal(panoptoAt("not a url", 5), "not a url");
+});
+
+test("a quiz question's sources become links: the material at its spot in the app, or a web page", () => {
+  assert.deepEqual(citationLinks(["courses/A/01-W/Deck.pptx#slide=5", "courses/A/01-W/Reading.pdf#page=3-4", "https://www.example.org/memory/model", "courses/A/nope", "courses/A/notes.txt"], "2026-Fall"), [
+    { to: "/2026-Fall/slides/courses%2FA%2F01-W%2FDeck.pptx#5", label: "Deck.pptx, slide 5", internal: true, title: "courses/A/01-W/Deck.pptx#slide=5" },
+    { to: "/2026-Fall/pdf/courses%2FA%2F01-W%2FReading.pdf#page=3", label: "Reading.pdf, pp. 3–4", internal: true, title: "courses/A/01-W/Reading.pdf#page=3-4" },
+    { to: "https://www.example.org/memory/model", label: "example.org", internal: false, title: "https://www.example.org/memory/model" },
+    { to: "/files/2026-Fall/courses/A/notes.txt", label: "notes.txt", internal: false, title: "courses/A/notes.txt" },
+  ]);
 });

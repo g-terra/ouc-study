@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 // @ts-ignore: plain JS module shared with the `ouc` command line
 import { createAiApi } from "../../packages/ai/src/api.ts";
-import { addAttempt, readAttempts, removeCourseQuizzes, removeQuiz, resetAttempts } from "../../packages/content/src/quiz-store.ts";
+import { addAttempt, clearRun, readAttempts, readRuns, removeCourseQuizzes, removeQuiz, resetAttempts, saveRun } from "../../packages/content/src/quiz-store.ts";
 import { readProgress, setDone } from "../../packages/content/src/progress-store.ts";
 import { MAX_IMAGE, allAnswers, allChecks, allLayouts, allPolish, discardPolish, homeworkDir, saveAnswer, saveImage, saveLayout, saveTaskType } from "../../packages/content/src/homework-store.ts";
 import { NO_BROWSER, findBrowser, makeHomeworkPdf, pdfFileName } from "../../packages/ai/src/homework-pdf.ts";
@@ -177,7 +177,9 @@ const semDir = (sem: unknown) => {
  * /api/quiz/attempts?sem=…&quiz=CODE/name (DELETE): starts a quiz over (its scores cleared); without quiz, every quiz.
  * /api/quiz?sem=…&quiz=CODE/name (DELETE): removes the quiz file and its scores (the app data rebuilds on its own).
  * /api/quiz?sem=…&course=CODE (DELETE): removes every quiz of a course and their scores.
- * Stored in semesters/<sem>/quizzes/attempts.json, see packages/content/src/quiz-store.ts.
+ * /api/quiz/run (PUT { sem, quiz, key, salt, current, checked, answers }): where the student stopped in a quiz, to pick up there.
+ * /api/quiz/run?sem=…&quiz=CODE/name (DELETE): forgets it (Start over).
+ * Every answer carries { attempts, runs }. Stored in semesters/<sem>/quizzes/attempts.json and in-progress.json, see packages/content/src/quiz-store.ts.
  */
 function quizApi(): Plugin {
   const handler: Connect.NextHandleFunction = (req, res, next) => {
@@ -195,16 +197,18 @@ function quizApi(): Plugin {
         if (url.pathname === "/api/quiz" && quiz) removeQuiz(dir, quiz);
         else if (url.pathname === "/api/quiz" && course !== null) removeCourseQuizzes(dir, course);
         else if (url.pathname === "/api/quiz/attempts") resetAttempts(dir, quiz);
+        else if (url.pathname === "/api/quiz/run" && quiz) clearRun(dir, quiz);
         else return send(res, { error: "Not found" }, 404);
       } catch (e) { return send(res, { error: (e as Error).message }, (e as { code?: number }).code === 404 ? 404 : 400); }
-      return send(res, { attempts: readAttempts(dir) });
+      return send(res, { attempts: readAttempts(dir), runs: readRuns(dir) });
     }
-    if (url.pathname !== "/api/quiz/attempts") return send(res, { error: "Not found" }, 404);
+    const save = url.pathname === "/api/quiz/run" && req.method === "PUT";
+    if (url.pathname !== "/api/quiz/attempts" && !save) return send(res, { error: "Not found" }, 404);
     if (req.method === "GET") {
       const dir = semDir(url.searchParams.get("sem"));
-      return dir ? send(res, { attempts: readAttempts(dir) }) : send(res, { error: "No such semester." }, 404);
+      return dir ? send(res, { attempts: readAttempts(dir), runs: readRuns(dir) }) : send(res, { error: "No such semester." }, 404);
     }
-    if (req.method !== "POST") return send(res, { error: "Not found" }, 404);
+    if (req.method !== "POST" && !save) return send(res, { error: "Not found" }, 404);
     let raw = "";
     req.on("data", (d) => { raw += d; if (raw.length > 50_000) req.destroy(); });
     req.on("end", () => {
@@ -212,7 +216,8 @@ function quizApi(): Plugin {
         const body = JSON.parse(raw || "{}");
         const dir = semDir(body.sem);
         if (!dir) return send(res, { error: "No such semester." }, 404);
-        send(res, { attempt: addAttempt(dir, body), attempts: readAttempts(dir) });
+        if (save) return send(res, { run: saveRun(dir, body), runs: readRuns(dir) });
+        send(res, { attempt: addAttempt(dir, body), attempts: readAttempts(dir), runs: readRuns(dir) });
       } catch (e) { send(res, { error: (e as Error).message }, 400); }
     });
   };

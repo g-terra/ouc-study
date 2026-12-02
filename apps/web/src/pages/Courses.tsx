@@ -10,6 +10,7 @@ import { ClassCard, ClassTimeEditor, JoinButton, upcomingClasses } from "../comp
 import { confirmRemove, quizHref, quizScopeLabel } from "./Quizzes";
 import { MakeQuizButton, QuizJobs } from "../components/MakeQuiz";
 import { pct, useAttempts, useQuizJobs } from "../lib/quiz";
+import { resumeRun } from "@ouc/content/quiz";
 import { DoneBox, DoneCount } from "../components/Progress";
 import { useProgress } from "../lib/progress";
 import { tracked, weekProgress } from "@ouc/content/progress";
@@ -150,17 +151,18 @@ export function CoursePage({ data, code }: { data: SemesterData; code: string })
 
 /** Links to quizzes with the best score so far. */
 export function QuizLinks({ sem, quizzes, withScope = false, removable = false }: { sem: string; quizzes: Quiz[]; withScope?: boolean; removable?: boolean }) {
-  const { stats } = useAttempts(sem);
+  const { stats, runs } = useAttempts(sem);
   return (
     <div className="grid gap-1.5">
       {quizzes.map((q) => {
         const b = stats.best[q.id];
+        const run = resumeRun(q, runs[q.id]);
         return (
           <div key={q.id} className="group flex items-center gap-1">
             <Link to={quizHref(sem, q)} className="flex min-w-0 flex-1 items-start gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-surface-2">
               <Trophy aria-hidden className="mt-0.5 size-4 shrink-0 text-muted" />
               <span className="min-w-0 flex-1 leading-snug">{withScope && q.scope === "course" ? `${quizScopeLabel(q)}: ` : ""}{q.title}</span>
-              <span className={cx("shrink-0 text-xs", b?.pct === 1 ? "font-semibold text-ok" : "text-muted")}>{b ? `best ${pct(b.pct)}` : `${q.questions.length} questions`}</span>
+              <span className={cx("shrink-0 text-xs", b?.pct === 1 ? "font-semibold text-ok" : "text-muted")}>{run ? `question ${run.current + 1} of ${q.questions.length}` : b ? `best ${pct(b.pct)}` : `${q.questions.length} questions`}</span>
             </Link>
             {removable && (
               <button type="button" aria-label={`Remove the quiz ${q.title}`} title="Remove this quiz" onClick={() => confirmRemove(sem, q)}

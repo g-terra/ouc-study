@@ -65,6 +65,57 @@ test("a quiz plays to the end, and its score is saved and shown", async ({ page 
   await expect(page.getByText("best 67%").first()).toBeVisible();
 });
 
+const QUIZ = `${SEM}/quizzes/DEMO101/week-01-getting-started`;
+const savedRun = async (page: import("@playwright/test").Page) =>
+  (await (await page.request.get("/api/quiz/attempts?sem=2026-Demo")).json()).runs?.["DEMO101/week-01-getting-started"];
+
+test("a quiz stopped midway picks up where it was left, or starts over", async ({ page }) => {
+  await page.goto(QUIZ);
+  await page.getByRole("radio", { name: "True" }).click();
+  await page.getByRole("button", { name: "Check answer" }).click();
+  await page.getByRole("button", { name: "Next question" }).click();
+  await page.getByRole("radio", { name: "The demo semester" }).click();
+  await expect.poll(async () => (await savedRun(page))?.answers?.[1]).toBeTruthy();   // saved as you go
+  // later: the list says it's under way, and opening it picks up at the same question with the same answers
+  await page.goto(`${SEM}/quizzes`);
+  await expect(page.getByText("In progress · question 2 of 3")).toBeVisible();
+  await page.getByText("Week 1 · Getting started").first().click();
+  await expect(page.getByText("Question 2 of 3")).toBeVisible();
+  await expect(page.getByText("1 right so far")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "The demo semester" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByText("Picked up where you left off.")).toBeVisible();
+  // or start over
+  await page.getByRole("button", { name: "Start over" }).click();
+  await expect(page.getByText("Question 1 of 3")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "True" })).toHaveAttribute("aria-checked", "false");
+  await expect.poll(() => savedRun(page)).toBeUndefined();
+});
+
+test("each question links to the material it comes from, and its explanation says where that is", async ({ page }) => {
+  await page.goto(QUIZ);
+  const q = page.getByRole("region", { name: "Question" });
+  // a cited slide opens the slide viewer at that slide, in a new tab so the quiz stays open
+  const slide = q.getByRole("link", { name: "Demo lecture.pptx, slide 2" });
+  await expect(slide).toHaveAttribute("href", "/2026-Demo/slides/courses%2FDEMO101-Demo-Studies%2F01-Week-1-Getting-started%2FDemo%20lecture.pptx#2");
+  await expect(slide).toHaveAttribute("target", "_blank");
+  await page.getByRole("radio", { name: "True" }).click();
+  await page.getByRole("button", { name: "Check answer" }).click();
+  const why = page.getByRole("note", { name: "Where this comes from" });
+  await expect(why.getByRole("link", { name: "Demo lecture.pptx, slide 2" })).toBeVisible();
+  await page.getByRole("button", { name: "Next question" }).click();
+  // a PDF page and a web page
+  await expect(q.getByRole("link", { name: "Demo reading.pdf, p. 1" })).toHaveAttribute("href", /\/2026-Demo\/pdf\/.*Demo%20reading\.pdf#page=1$/);
+  await expect(q.getByRole("link", { name: "example.org" })).toHaveAttribute("href", "https://example.org/smoke-testing");
+  await page.getByRole("radio", { name: "The demo semester" }).click();
+  await page.getByRole("button", { name: "Check answer" }).click();
+  await page.getByRole("button", { name: "Next question" }).click();
+  // a question with no citations of its own points to what the whole quiz was made from
+  await expect(q.getByText("From the material:")).toBeVisible();
+  await expect(q.getByRole("link", { name: "week-01-getting-started" })).toHaveAttribute("href", "/2026-Demo/notes/DEMO101/week-01-getting-started");
+  await page.getByRole("button", { name: "Start over" }).click();
+  await expect.poll(() => savedRun(page)).toBeUndefined();
+});
+
 test("a quiz's progress can be reset; Make a quiz opens a pop-up; Remove asks first", async ({ page }) => {
   await page.goto(`${SEM}/quizzes/DEMO101/week-01-getting-started`);
   for (const pick of [page.getByRole("radio", { name: "True" }), page.getByRole("radio").first(), page.getByRole("checkbox").first()]) {
