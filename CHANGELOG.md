@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.51.0](https://github.com/g-terra/ouc-study/compare/v0.50.1...v0.51.0) (2026-12-02)
+
+
+### Features
+
+* **web:** go back to an answered quiz question, and sum up the quiz's concepts at the end ([#239](https://github.com/g-terra/ouc-study/issues/239)) ([abb37f4](https://github.com/g-terra/ouc-study/commit/abb37f481b0b8610c46026d8f70e5dabaf9a1a7c))
+
 ## [0.50.1](https://github.com/g-terra/ouc-study/compare/v0.50.0...v0.50.1) (2026-12-02)
 
 
