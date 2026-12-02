@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isCorrect, makeAttempt, parseQuiz, pointsFor, proposedCustomQuizName, proposedQuizName, quizStats, seededRandom, shuffledOptions } from "../src/quiz.ts";
-import { addAttempt, attemptsFile, readAttempts, removeCourseQuizzes, removeQuiz, resetAttempts } from "../src/quiz-store.ts";
+import { isCorrect, makeAttempt, makeRun, parseQuiz, pointsFor, proposedCustomQuizName, proposedQuizName, questionSources, quizKey, quizStats, resumeRun, seededRandom, shuffledOptions } from "../src/quiz.ts";
+import { addAttempt, attemptsFile, clearRun, readAttempts, readRuns, removeCourseQuizzes, removeQuiz, resetAttempts, saveRun } from "../src/quiz-store.ts";
 import type { QuizAttempt, QuizQuestion } from "../src/types.ts";
 
 const where = { code: "AAA", name: "lecture-01-intro" };
@@ -167,4 +167,75 @@ test("a custom quiz's proposed name: the course and the start of the topics", ()
   assert.equal(proposedCustomQuizName({ short: "CogPsy" }, ""), "CogPsy · Custom quiz");
   assert.equal(proposedCustomQuizName({ short: "CogPsy" }, "  Signal detection\nand d-prime "), "CogPsy · Signal detection and d-prime");
   assert.equal(proposedCustomQuizName({ short: "CogPsy" }, "word ".repeat(30)), `CogPsy · ${"word ".repeat(30).slice(0, 40).trim()}…`);
+});
+
+test("each question can cite where it comes from, like notes do: a file with its spot, or a web page", () => {
+  const cited = { ...QUIZ, sources: ["courses/AAA/01/Deck.pptx"], questions: [
+    { ...QUIZ.questions[0], sources: ["courses/AAA/01/Deck.pptx#slide=4-5", " `text/AAA/Reading.pdf#page=12` ", "https://example.org/idea"] },
+    { ...QUIZ.questions[1], sources: "courses/AAA/01/Lecture.mp4#t=12:03" },   // one citation, not a list
+    QUIZ.questions[2],
+  ] };
+  const { quiz, warnings } = parseQuiz(cited, where);
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(quiz?.questions[0].sources, ["courses/AAA/01/Deck.pptx#slide=4-5", "text/AAA/Reading.pdf#page=12", "https://example.org/idea"]);
+  assert.deepEqual(quiz?.questions[1].sources, ["courses/AAA/01/Lecture.mp4#t=12:03"]);
+  assert.equal(quiz?.questions[2].sources, undefined);
+  // the question's own citations; an older quiz without them falls back to the files the whole quiz was made from
+  assert.deepEqual(questionSources(quiz!, quiz!.questions[0]), { cited: true, paths: quiz!.questions[0].sources });
+  assert.deepEqual(questionSources(quiz!, quiz!.questions[2]), { cited: false, paths: ["courses/AAA/01/Deck.pptx"] });
+  assert.deepEqual(questionSources({ ...quiz!, sources: [] }, quiz!.questions[2]), { cited: false, paths: [] });
+});
+
+test("a citation the app can't open is dropped with a warning", () => {
+  const { quiz, warnings } = parseQuiz({ ...QUIZ, questions: [{ ...QUIZ.questions[0], sources: ["/Users/me/OUC/semesters/x/courses/a.pdf", "../secret.pdf", "courses/../../x.pdf", "slide 4", "courses/AAA/ok.pdf#page=2"] }] }, where);
+  assert.deepEqual(quiz?.questions[0].sources, ["courses/AAA/ok.pdf#page=2"]);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Question 1: 4 of its "sources".*relative to the semester folder/);
+});
+
+test("a quiz stopped midway: its progress is checked, kept per quiz, and resumes only while the quiz is unchanged", () => {
+  const { quiz } = parseQuiz(QUIZ, where);
+  const key = quizKey(quiz!);
+  assert.equal(key, quizKey(parseQuiz(QUIZ, where).quiz!));   // the same questions, the same key
+  assert.notEqual(key, quizKey({ ...quiz!, questions: quiz!.questions.slice(1) }));
+  const run = makeRun({ quiz: quiz!.id, key, salt: "abc", current: 1, checked: true, answers: [true, [1], null] }, new Date("2026-12-01T10:00:00Z"));
+  assert.deepEqual(run, { quiz: "AAA/lecture-01-intro", key, salt: "abc", current: 1, checked: true, answers: [true, [1], null], at: "2026-12-01T10:00:00.000Z" });
+  assert.throws(() => makeRun({ ...run, quiz: "../x" }), /Bad quiz id/);
+  assert.throws(() => makeRun({ ...run, answers: "nope" }), /Bad answers/);
+  assert.throws(() => makeRun({ ...run, current: -1 }), /Bad question/);
+  assert.deepEqual(makeRun({ ...run, answers: [true, ["x", 2, 2], 7] }).answers, [true, [2], null]);   // junk cleaned up
+  // resuming: the same quiz picks up there; a quiz the AI changed meanwhile starts over
+  assert.deepEqual(resumeRun(quiz!, run), run);
+  assert.equal(resumeRun(quiz!, { ...run, key: "other" }), null);
+  assert.equal(resumeRun(quiz!, { ...run, current: 3 }), null);
+  assert.equal(resumeRun(quiz!, undefined), null);
+});
+
+test("progress is saved in quizzes/in-progress.json, and finishing, resetting or removing the quiz clears it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ouc-quiz-"));
+  mkdirSync(join(dir, "quizzes/AAA"), { recursive: true });
+  writeFileSync(join(dir, "quizzes/AAA/one.json"), "{}");
+  const body = { quiz: "AAA/one", key: "k", salt: "s", current: 2, checked: false, answers: [true, false] };
+  assert.deepEqual(readRuns(dir), {});
+  saveRun(dir, body);
+  saveRun(dir, { ...body, quiz: "AAA/two" });
+  assert.deepEqual(Object.keys(readRuns(dir)), ["AAA/one", "AAA/two"]);
+  assert.equal(readRuns(dir)["AAA/one"].current, 2);
+  assert.ok(existsSync(join(dir, "quizzes/in-progress.json")));
+  clearRun(dir, "AAA/two");
+  assert.deepEqual(Object.keys(readRuns(dir)), ["AAA/one"]);
+  addAttempt(dir, { quiz: "AAA/one", results: [true, false] });   // finished: nothing to resume
+  assert.deepEqual(readRuns(dir), {});
+  saveRun(dir, body);
+  resetAttempts(dir, "AAA/one");
+  assert.deepEqual(readRuns(dir), {});
+  saveRun(dir, body);
+  resetAttempts(dir);
+  assert.deepEqual(readRuns(dir), {});
+  saveRun(dir, body);
+  removeQuiz(dir, "AAA/one");
+  assert.deepEqual(readRuns(dir), {});
+  writeFileSync(join(dir, "quizzes/in-progress.json"), "{ broken");
+  assert.deepEqual(readRuns(dir), {});
+  assert.throws(() => clearRun(dir, "../x"), /Bad quiz id/);
 });

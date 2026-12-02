@@ -5,7 +5,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { findCourse, noteFileName, read, slug, weekMaterial, weekNumber } from "./context.ts";
 import { loadReview, reviewDir, reviewFile } from "./review.ts";
-import type { Assignment, Course, Note, SemesterData, Week } from "../../content/src/types.ts";
+import type { Assignment, Course, Note, Quiz, SemesterData, Week } from "../../content/src/types.ts";
 
 /** An input an action asks for in the app. */
 export interface Field { key: string; kind: "course" | "text" | "assignment"; label: string; required?: boolean; placeholder?: string }
@@ -119,6 +119,21 @@ const CITE = "Cite the material as docs/NOTE_FORMAT.md says under \"Sources\": u
   "as paths in backticks with the spot at the end (`courses/…/Reading.pdf#page=4`, `courses/…/Deck.pptx#slide=5`, `courses/…/Lecture.mp4#t=12:03`; for a recording that is only a link, its `….transcript.md#t=12:03`), " +
   "and a `## Sources` list of everything used at the end. Take page numbers from the \"--- page N ---\" lines of the text copies, slides from \"--- slide N ---\" or a transcript's \"## Slide N\", times from a transcript's [mm:ss] stamps; never guess a spot.";
 
+// how a quiz question says where it comes from (docs/QUIZ_FORMAT.md, "Sources"); the app links each one under the question and its explanation
+const QUIZ_CITE = "Give every question \"sources\": a list of where its point comes from, as docs/QUIZ_FORMAT.md says under \"Sources\": file paths relative to the semester folder with the spot at the end " +
+  "(\"courses/…/Reading.pdf#page=4\", \"courses/…/Deck.pptx#slide=5\", \"courses/…/Lecture.mp4#t=12:03\"; for a recording that is only a link, its \"….transcript.md#t=12:03\"), or a web page (https://…) for what came from the web. " +
+  "Take page numbers from the \"--- page N ---\" lines of the text copies, slides from \"--- slide N ---\" or a transcript's \"## Slide N\", times from a transcript's [mm:ss] stamps; never guess a spot. The explanation still teaches on its own: the sources are where to read more, not a replacement.";
+
+/** The prompt that adds sources to a quiz made before its questions cited the material (Sync now does it in the background). */
+export function quizSourcesPrompt(semId: string, quiz: Pick<Quiz, "code" | "name" | "section" | "scope" | "sources">): string {
+  const rel = `semesters/${semId}/quizzes/${quiz.code}/${quiz.name}.json`;
+  const where = quiz.scope === "lecture" ? `eClass section ${quiz.section}'s files` : "the course's files";
+  return `Use the make-quiz skill. Add sources to the quiz ${rel} (${quiz.code}): for each question, find where its point comes from in ${where} in semesters/${semId}/courses/, their text copies in semesters/${semId}/text/ and the transcripts (*.transcript.md next to videos and narrated slides)` +
+    `${quiz.sources.length ? `, starting with the files it was made from: ${quiz.sources.map((x) => `\`${x}\``).join(", ")}` : ""}. ${QUIZ_CITE} ` +
+    "Don't change the questions, answers or explanations; only add each question's \"sources\" (leave it out of a question the material doesn't cover). " +
+    `When done, run: node packages/ai/validate.mjs ${rel} and fix every error it reports.`;
+}
+
 /** The prompt that adds sources to a note made before notes cited them (Sync now does it in the background). */
 export function sourcesPrompt(semId: string, note: Pick<Note, "code" | "slug" | "weekIndex">): string {
   const rel = `semesters/${semId}/notes/${note.code}/${note.slug}.md`;
@@ -204,7 +219,7 @@ export function customQuizPrompt(root: string, semId: string, data: SemesterData
     prompt: `Use the make-quiz skill (ai/skills/make-quiz/SKILL.md; format in docs/QUIZ_FORMAT.md). Make a custom quiz for ${course.title} (${course.code}) on these topics:\n${topics.split("\n").map((l) => `> ${l}`).join("\n")}\n\n` +
       (web ? "Search the web too: use the course material where it covers these topics, and reliable sources on the web (textbooks, university pages, review articles) for the rest. Questions must be accurate; never invent facts. "
         : "Keep to the subjects the course material covers: use it to find what to ask about these topics, and leave out anything the material doesn't cover. ") +
-      "Every explanation must be full and self-contained, never a pointer to the material." +
+      `Every explanation must be full and self-contained, never a pointer to the material. ${QUIZ_CITE}` +
       (shown.length ? `\n- files (text copies in \`${sem}/text/\`): ${shown.join(", ")}${files.length > shown.length ? ` and ${files.length - shown.length} more in \`${sem}/courses/\`` : ""}` : "") +
       (notes.length ? `\n- the student's notes: ${notes.map((n) => `\`${sem}/${n}\``).join(", ")}` : "") +
       `\n\nSave it as ${rel} (${title ? `"title": ${JSON.stringify(title)}, ` : ""}"course": "${course.code}", "scope": "course", "description": ${JSON.stringify(description)}). ` +
@@ -222,7 +237,7 @@ export function quizPrompt(root: string, semId: string, data: SemesterData, cour
   return {
     rel,
     prompt: `Use the make-quiz skill (ai/skills/make-quiz/SKILL.md; format in docs/QUIZ_FORMAT.md). Make a ${week ? "lecture" : "course"} quiz for ${course.title} (${course.code}) covering ${what}. ` +
-      "Use this material to decide the topics and the level; the questions can go wider (examples, scenarios, related ideas from the field) and every explanation must be full and self-contained, never a pointer to the material:" +
+      `Use this material to decide the topics and the level; the questions can go wider (examples, scenarios, related ideas from the field) and every explanation must be full and self-contained, never a pointer to the material. ${QUIZ_CITE} The material:` +
       (shown.length ? `\n- files (text copies in \`${sem}/text/\`): ${shown.join(", ")}${files.length > shown.length ? ` and ${files.length - shown.length} more in \`${sem}/courses/\`` : ""}` : "") +
       (notes.length ? `\n- the student's notes: ${notes.map((n) => `\`${sem}/${n}\``).join(", ")}` : "") +
       `\n\nSave it as ${rel} (${title ? `"title": ${JSON.stringify(title)}, ` : ""}"course": "${course.code}", "scope": "${week ? "lecture" : "course"}"${week ? `, "section": ${week.index}` : ""}). ` +
@@ -424,6 +439,11 @@ export function buildPrompt({ root, semId, data, action, params = {}, message = 
       if (!course) throw new Error("Choose a course first.");
       body = `Use the quiz-me skill: quiz me on ${course.short}${week ? `, ${week.label}` : ""} (${course.code}${week ? `, eClass section ${week.index}` : ""}). Ask one question, then stop and wait for my answer in the next message.${extra}`; break;
     case "make-quiz": {
+      if (params.quiz) {
+        const quiz = (data.quizzes ?? []).find((q) => q.id === String(params.quiz));
+        if (!quiz) throw new Error(`No quiz ${params.quiz}.`);
+        body = quizSourcesPrompt(semId, quiz) + extra; break;
+      }
       const { course: c, week: w } = quizScope(data, params);
       const topics = quizTopics(params);
       body = (topics ? customQuizPrompt(root, semId, data, c, topics, !!params.web, quizTitle(params)) : quizPrompt(root, semId, data, c, w, quizTitle(params))).prompt + extra; break;

@@ -185,7 +185,8 @@ export interface Plan {
 }
 
 /** A quiz the AI made from the course material (semesters/<id>/quizzes/<CODE>/<name>.json, docs/QUIZ_FORMAT.md). */
-export type QuizQuestion = { question: string; explanation?: string; source?: string } & (
+/** source: a short topic label; sources: where the question comes from, cited like notes ("courses/…/Deck.pptx#slide=5", "…pdf#page=3", "…mp4#t=12:03") or a web page. */
+export type QuizQuestion = { question: string; explanation?: string; source?: string; sources?: string[] } & (
   | { type: "true-false"; answer: boolean }
   | { type: "single" | "multiple"; options: { text: string; correct: boolean }[] }
 );
@@ -211,6 +212,16 @@ export interface QuizAttempt {
   total: number;
   points: number;
   results: boolean[];     // right or wrong, per question
+}
+/** A quiz stopped midway (semesters/<id>/quizzes/in-progress.json, saved by the app; never committed). */
+export interface QuizRun {
+  quiz: string;           // Quiz.id
+  key: string;            // quizKey() of the questions it was played with: a changed quiz starts over
+  salt: string;           // keeps the options in the same order when it resumes
+  current: number;        // the question on screen
+  checked: boolean;       // its answer was already checked
+  answers: (boolean | number[] | null)[];
+  at: string;             // ISO datetime
 }
 
 export interface SemesterData extends SemesterSummary {

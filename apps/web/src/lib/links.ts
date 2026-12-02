@@ -121,3 +121,14 @@ export function linkPaths(html: string, sem?: string): string {
 
 /** A Panopto viewer link that starts at `sec`. */
 export const panoptoAt = (url: string, sec: number) => { try { const u = new URL(url); u.searchParams.set("start", String(Math.floor(sec))); return u.toString(); } catch { return url; } };
+
+/** A quiz question's sources as links: each cited file at its spot in the app's viewers, or a web page (labelled with its site). Ones the app can't open are left out. */
+export function citationLinks(paths: string[], sem: string): { to: string; label: string; internal: boolean; title: string }[] {
+  return paths.flatMap((p) => {
+    if (/^https?:\/\//i.test(p)) {
+      try { return [{ to: p, label: new URL(p).hostname.replace(/^www\./, ""), internal: false, title: p }]; } catch { return []; }
+    }
+    const l = fileLink(p, sem);
+    return l ? [{ to: l.to, label: linkLabel(p, l), internal: l.internal, title: p }] : [];
+  });
+}

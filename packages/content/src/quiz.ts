@@ -2,7 +2,7 @@
  * Quizzes: the file format the AI writes (semesters/<id>/quizzes/<CODE>/<name>.json, see docs/QUIZ_FORMAT.md),
  * checking answers, and the points and streak the app shows. No Node imports: the web app uses it too.
  */
-import type { Quiz, QuizAttempt, QuizQuestion } from "./types.ts";
+import type { Quiz, QuizAttempt, QuizQuestion, QuizRun } from "./types.ts";
 
 /** The quiz JSON as written, before it is checked. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -39,7 +39,9 @@ export function parseQuiz(src: string | Raw, where: { code: string; name: string
     const need = (cond: unknown, msg: string) => { if (!cond) errors.push(`${at}: ${msg}`); return !!cond; };
     const text = str(q?.question);
     need(text, 'needs "question" (the text).');
-    const base = { question: text, explanation: str(q?.explanation) || undefined, source: str(q?.source) || undefined };
+    const cites = citations(q?.sources);
+    if (cites.dropped) warnings.push(`${at}: ${cites.dropped} of its "sources" can't be opened; cite files relative to the semester folder ("courses/…/Deck.pptx#slide=5") or a web page (https://…).`);
+    const base = { question: text, explanation: str(q?.explanation) || undefined, source: str(q?.source) || undefined, ...(cites.paths.length ? { sources: cites.paths } : {}) };
     if (!base.explanation) warnings.push(`${at}: no "explanation" (why the answer is right helps the student learn).`);
     else if (base.explanation.split(/\s+/).length < 15) warnings.push(`${at}: the "explanation" is short; explain fully why the answer is right (and why the tempting wrong ones are wrong).`);
     if (base.explanation && POINTS_TO_MATERIAL.test(base.explanation)) warnings.push(`${at}: the "explanation" points to the material; explain the idea itself instead.`);
@@ -72,6 +74,22 @@ export function parseQuiz(src: string | Raw, where: { code: string; name: string
     },
     errors, warnings,
   };
+}
+
+/** A citation the app can open: a path inside the semester folder (with an optional "#page=", "#slide=" or "#t=" spot), or a web page. */
+const CITATION = /^(?!.*(?:^|\/)\.\.(?:\/|$))(?:https?:\/\/\S+|(?:courses|text|notes|assignments)\/[^#]+\.\w{1,6}(?:#(?:page|slide|t)=[\d:]+(?:\s*[-–]\s*[\d:]+)?)?)$/;
+function citations(v: unknown): { paths: string[]; dropped: number } {
+  const all = (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]).map((x) => (typeof x === "string" ? x.replace(/`/g, "").trim() : "")).filter(Boolean);
+  const paths = [...new Set(all.filter((x) => CITATION.test(x)))];
+  return { paths, dropped: all.length - all.filter((x) => CITATION.test(x)).length };
+}
+
+/**
+ * Where a question comes from: its own citations, or, for a quiz made before questions cited their material,
+ * the files the whole quiz was made from (`cited: false`, so the app can say it's the material in general).
+ */
+export function questionSources(quiz: Pick<Quiz, "sources">, q: Pick<QuizQuestion, "sources">): { cited: boolean; paths: string[] } {
+  return q.sources?.length ? { cited: true, paths: q.sources } : { cited: false, paths: quiz.sources.filter((x) => CITATION.test(x)) };
 }
 
 /** The name the Make a quiz pop-up proposes: "Lecture 9 · <topic>" for one class, "<course> · Whole course" for the course. */
@@ -174,4 +192,29 @@ export function makeAttempt(body: Raw, now = new Date()): QuizAttempt {
   if (!results?.length || results.length > 200) throw new Error("Bad results.");
   const score = results.filter(Boolean).length;
   return { quiz, title: String(body?.title ?? "").slice(0, 200) || quiz, at: now.toISOString(), score, total: results.length, points: pointsFor(results), results };
+}
+
+/** A short fingerprint of a quiz's questions: progress saved on another version of the quiz doesn't resume. */
+export function quizKey(quiz: Pick<Quiz, "questions">): string {
+  const r = seededRandom(JSON.stringify(quiz.questions.map((q) => [q.type, q.question, q.type === "true-false" ? q.answer : q.options])));
+  return Math.floor(r() * 2 ** 32).toString(36) + Math.floor(r() * 2 ** 32).toString(36);
+}
+
+/** A quiz stopped midway, checked: what PUT /api/quiz/run accepts. */
+export function makeRun(body: Raw, now = new Date()): QuizRun {
+  const quiz = String(body?.quiz ?? "");
+  if (!/^[\w-]+\/[\w.-]+$/.test(quiz)) throw new Error("Bad quiz id.");
+  if (!Array.isArray(body?.answers) || body.answers.length > 200) throw new Error("Bad answers.");
+  const current = Number(body?.current);
+  if (!Number.isInteger(current) || current < 0 || current >= 200) throw new Error("Bad question number.");
+  const answers = (body.answers as unknown[]).map((a) => typeof a === "boolean" ? a
+    : Array.isArray(a) ? [...new Set(a.filter((x): x is number => Number.isInteger(x) && x >= 0 && x < 8))] : null);
+  return { quiz, key: String(body?.key ?? "").slice(0, 40), salt: String(body?.salt ?? "").slice(0, 40), current, checked: body?.checked === true, answers, at: now.toISOString() };
+}
+
+/** The saved progress of this quiz if it can pick up there (same questions), else null. */
+export function resumeRun(quiz: Pick<Quiz, "id" | "questions">, run: QuizRun | undefined | null): QuizRun | null {
+  if (!run || run.quiz !== quiz.id || run.key !== quizKey(quiz)) return null;
+  if (run.current >= quiz.questions.length || run.answers.length > quiz.questions.length) return null;
+  return run;
 }

@@ -5,23 +5,24 @@
 import { useEffect, useState } from "react";
 import { refreshData } from "./data";
 import { refreshAi, token } from "./ai";
-import type { QuizAttempt } from "@ouc/content/types";
+import type { QuizAttempt, QuizRun } from "@ouc/content/types";
 import { quizStats, type QuizStats } from "@ouc/content/quiz";
 
-export interface Attempts { state: "loading" | "ok" | "unavailable"; attempts: QuizAttempt[]; stats: QuizStats }
+/** runs: quizzes stopped midway, by quiz id (to pick up there). */
+export interface Attempts { state: "loading" | "ok" | "unavailable"; attempts: QuizAttempt[]; stats: QuizStats; runs: Record<string, QuizRun> }
 
 // one copy per semester, shared by every component that shows scores
 const store = new Map<string, Attempts>();
 const listeners = new Set<() => void>();
-const set = (sem: string, attempts: QuizAttempt[], state: Attempts["state"] = "ok") => {
-  store.set(sem, { state, attempts, stats: quizStats(attempts) });
+const set = (sem: string, attempts: QuizAttempt[], state: Attempts["state"] = "ok", runs = store.get(sem)?.runs ?? {}) => {
+  store.set(sem, { state, attempts, stats: quizStats(attempts), runs });
   listeners.forEach((l) => l());
 };
 const loading = new Map<string, Promise<void>>();
 function load(sem: string) {
   if (!loading.has(sem)) loading.set(sem, fetch(`/api/quiz/attempts?sem=${encodeURIComponent(sem)}`, { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-    .then((j) => set(sem, j.attempts ?? []))
+    .then((j) => set(sem, j.attempts ?? [], "ok", j.runs ?? {}))
     .catch(() => set(sem, [], "unavailable"))   // a static build has no app server
     .finally(() => loading.delete(sem)));
   return loading.get(sem)!;
@@ -35,7 +36,7 @@ export function useAttempts(sem: string): Attempts {
     if (!store.has(sem)) load(sem);
     return () => { listeners.delete(l); };
   }, [sem]);
-  return store.get(sem) ?? { state: "loading", attempts: [], stats: quizStats([]) };
+  return store.get(sem) ?? { state: "loading", attempts: [], stats: quizStats([]), runs: {} };
 }
 
 /** Saves a finished quiz; the server works out the points. Throws Error(message) if it couldn't. */
@@ -43,8 +44,25 @@ export async function saveAttempt(sem: string, body: { quiz: string; title: stri
   const res = await fetch("/api/quiz/attempts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sem, ...body }) }).catch(() => null);
   const j = await res?.json().catch(() => null);
   if (!res?.ok || !j?.attempt) throw new Error(j?.error ?? "Couldn't save your score. Is the app running on your computer?");
-  set(sem, j.attempts ?? [...(store.get(sem)?.attempts ?? []), j.attempt]);
+  set(sem, j.attempts ?? [...(store.get(sem)?.attempts ?? []), j.attempt], "ok", j.runs);
   return j.attempt;
+}
+
+/** Remembers where the student is in a quiz, so it can pick up there later. Quietly does nothing without the app server. */
+export async function saveRun(sem: string, run: Omit<QuizRun, "at">): Promise<void> {
+  const res = await fetch("/api/quiz/run", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sem, ...run }) }).catch(() => null);
+  const j = res?.ok ? await res.json().catch(() => null) : null;
+  const cur = store.get(sem);
+  if (j?.runs && cur) set(sem, cur.attempts, cur.state, j.runs);
+}
+
+/** Forgets where the student stopped in a quiz (Start over). */
+export async function clearRun(sem: string, quiz: string): Promise<void> {
+  const cur = store.get(sem);
+  if (cur) { const runs = { ...cur.runs }; delete runs[quiz]; set(sem, cur.attempts, cur.state, runs); }
+  const res = await fetch(`/api/quiz/run?sem=${encodeURIComponent(sem)}&quiz=${encodeURIComponent(quiz)}`, { method: "DELETE" }).catch(() => null);
+  const j = res?.ok ? await res.json().catch(() => null) : null;
+  if (j) set(sem, j.attempts ?? [], "ok", j.runs ?? {});
 }
 
 export const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -58,14 +76,14 @@ const failed = async (res: Response | null, fallback = "Couldn't do that. Is the
 export async function resetProgress(sem: string, quiz?: string): Promise<void> {
   const res = await fetch(`/api/quiz/attempts?sem=${encodeURIComponent(sem)}${quiz ? `&quiz=${encodeURIComponent(quiz)}` : ""}`, { method: "DELETE" }).catch(() => null);
   if (!res?.ok) throw new Error(await failed(res));
-  set(sem, (await res.json()).attempts ?? []);
+  { const j = await res.json(); set(sem, j.attempts ?? [], "ok", j.runs); }
 }
 
 /** Deletes a quiz file and its scores; the app data rebuilds after. */
 export async function removeQuiz(sem: string, quiz: string): Promise<void> {
   const res = await fetch(`/api/quiz?sem=${encodeURIComponent(sem)}&quiz=${encodeURIComponent(quiz)}`, { method: "DELETE" }).catch(() => null);
   if (!res?.ok) throw new Error(await failed(res));
-  set(sem, (await res.json()).attempts ?? []);
+  { const j = await res.json(); set(sem, j.attempts ?? [], "ok", j.runs); }
   window.setTimeout(refreshData, 800);   // in case the file watcher missed it
 }
 
@@ -73,7 +91,7 @@ export async function removeQuiz(sem: string, quiz: string): Promise<void> {
 export async function removeCourseQuizzes(sem: string, code: string): Promise<void> {
   const res = await fetch(`/api/quiz?sem=${encodeURIComponent(sem)}&course=${encodeURIComponent(code)}`, { method: "DELETE" }).catch(() => null);
   if (!res?.ok) throw new Error(await failed(res));
-  set(sem, (await res.json()).attempts ?? []);
+  { const j = await res.json(); set(sem, j.attempts ?? [], "ok", j.runs); }
   window.setTimeout(refreshData, 800);   // in case the file watcher missed it
 }
 

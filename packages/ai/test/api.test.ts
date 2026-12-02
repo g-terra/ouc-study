@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkQuizFile, createAiApi, needsHomework, needsPrep, needsSources, quizWriting, readPrepMeta, stampQuiz } from "../src/api.ts";
+import { checkQuizFile, createAiApi, needsHomework, needsPrep, needsQuizSources, needsSources, quizWriting, readPrepMeta, stampQuiz } from "../src/api.ts";
 import { setServerModels } from "../src/providers.ts";
 import { json, portOf, type Ev } from "./helpers.ts";
 import type { Server } from "node:http";
@@ -467,6 +467,35 @@ test("Sync now adds sources to the notes made before notes cited them, in the ba
   assert.match(prompts[0], /Add sources to the note semesters\/S\/notes\/AAA\/week-01-intro\.md/);
   assert.match(prompts[1], /semesters\/S\/notes\/AAA\/week-02-more\.md/);
   assert.equal(mw.catchUp().sources, 0);   // tried today: not again until tomorrow
+});
+
+test("quizzes whose questions don't cite their material get sources added, once a week at most", () => {
+  const q = (name: string, questions: object[]) => ({ id: `AAA/${name}`, code: "AAA", name, questions });
+  const quizzes = [q("old", [{ question: "A" }]), q("cited", [{ question: "A", sources: ["courses/A/x.pdf#page=2"] }, { question: "B" }]), q("tried", [{ question: "C" }])];
+  const now = new Date("2026-12-02T12:00:00Z");
+  assert.deepEqual(needsQuizSources({ quizzes } as never, { "quiz-sources:AAA/tried": "2026-12-02T01:00:00Z" }, now).map((x) => x.id), ["AAA/old"]);
+  assert.deepEqual(needsQuizSources({ quizzes } as never, { "quiz-sources:AAA/tried": "2026-11-28T01:00:00Z" }, now).map((x) => x.id), ["AAA/old"]);
+  assert.deepEqual(needsQuizSources({ quizzes } as never, { "quiz-sources:AAA/tried": "2026-11-25T01:00:00Z" }, now).map((x) => x.id), ["AAA/old", "AAA/tried"]);
+  assert.deepEqual(needsQuizSources({} as never), []);
+});
+
+test("Sync now adds sources to quizzes made before questions cited them, in the background", async () => {
+  const root = mkdtempSync(join(tmpdir(), "ouc-ai-"));
+  cpSync(join(REPO, "ai/skills"), join(root, "ai/skills"), { recursive: true });
+  mkdirSync(join(root, ".ouc"), { recursive: true });
+  twoClasses(root);
+  const data = JSON.parse(readFileSync(join(root, "apps/web/public/data/S.json"), "utf8"));
+  data.notes = data.notes.map((n: { body: string }) => ({ ...n, body: `${n.body}\n\n## Sources\n\n- \`courses/A/x.pdf#page=1\`` }));
+  data.quizzes = [{ id: "AAA/week-01-old", code: "AAA", name: "week-01-old", scope: "lecture", section: 1, title: "Old", sources: [], questions: [{ type: "true-false", question: "Q", answer: true }] }];
+  writeFileSync(join(root, "apps/web/public/data/S.json"), JSON.stringify(data));
+  writeFileSync(join(root, ".ouc/ai.json"), JSON.stringify({ tool: "claude", autoQuiz: false }));
+  const mw = createAiApi(root, { bin: join(HERE, "fixtures/fake-agent.mjs"), status: async () => ({ ready: true }), noAutoPrep: true });
+  assert.deepEqual(mw.catchUp(), { notes: 0, prep: 0, quizzes: 0, sources: 1 });
+  while (!mw.prepIdle()) await new Promise((ok) => setTimeout(ok, 20));
+  const chats = readdirSync(join(root, ".ouc/chats")).map((f) => JSON.parse(readFileSync(join(root, ".ouc/chats", f), "utf8")));
+  assert.deepEqual(chats.map((c) => [c.action, c.quiz]), [["make-quiz", "semesters/S/quizzes/AAA/week-01-old.json"]]);
+  assert.match(chats[0].messages[0].prompt, /Add sources to the quiz semesters\/S\/quizzes\/AAA\/week-01-old\.json/);
+  assert.equal(mw.catchUp().sources, 0);   // tried: not again this week
 });
 
 test("Sync now: the videos of the weeks about to get notes are transcribed first", async () => {

@@ -44,7 +44,7 @@ import { parseQuiz } from "../../content/src/quiz.ts";
 import { currentSemesterId, loadData, read } from "./context.ts";
 import { runAgentTurn, runChatTurn, type AgentEvent, type RunHandle } from "./stream.ts";
 import { MAX_UPLOAD, addVersion, approve, findConverter, loadReview, markReview, reviewState, type Converter } from "./review.ts";
-import type { Assignment, Note, SemesterData } from "../../content/src/types.ts";
+import type { Assignment, Note, Quiz, SemesterData } from "../../content/src/types.ts";
 import { setTask } from "../../content/src/plan.ts";
 import { polishFile, readAnswers, readCheck, readHomework, writeCheck } from "../../content/src/homework-store.ts";
 import { mergeCheck, tasksToCheck } from "../../content/src/homework.ts";
@@ -224,6 +224,15 @@ export function needsSources(data: Pick<SemesterData, "notes">, tried: Record<st
     && !(tried[`sources:${n.code}/${n.slug}`] && now.getTime() - new Date(tried[`sources:${n.code}/${n.slug}`]!).getTime() < 24 * 3600_000));
 }
 
+/**
+ * Quizzes made before their questions cited the material (no question has "sources"), skipping ones tried in the last
+ * week (a quiz from the web alone may have nothing in the material to cite).
+ */
+export function needsQuizSources(data: Pick<SemesterData, "quizzes">, tried: Record<string, string> = {}, now = new Date()): Quiz[] {
+  return (data.quizzes ?? []).filter((q) => !q.questions.some((x) => x.sources?.length)
+    && !(tried[`quiz-sources:${q.id}`] && now.getTime() - new Date(tried[`quiz-sources:${q.id}`]!).getTime() < 7 * 24 * 3600_000));
+}
+
 // ---------- quizzes (semesters/<id>/quizzes/<CODE>/<name>.json) ----------
 const stripTicks = (s?: string) => String(s ?? "").replace(/`/g, "").trim().slice(0, 300);
 const QUIZ_FILE = /^semesters\/[\w.-]+\/quizzes\/([\w-]+)\/([\w.-]+)\.json$/;
@@ -375,7 +384,11 @@ export function createAiApi(root: string, opts: AiApiOptions = {}): AiApi {
     const now = new Date().toISOString();
     // a new quiz: the same path buildPrompt gave the agent (a local model's answer is saved there)
     let quiz: string | undefined;
-    if (!chat && action === "make-quiz" && semId) { const q = quizScope(data, params); quiz = quizFile(root, semId, q.course, q.week, params); }
+    if (!chat && action === "make-quiz" && semId) {
+      const old = params.quiz ? (data.quizzes ?? []).find((q) => q.id === String(params.quiz)) : undefined;   // adding sources to it
+      if (old) quiz = `semesters/${semId}/quizzes/${old.code}/${old.name}.json`;
+      else { const q = quizScope(data, params); quiz = quizFile(root, semId, q.course, q.week, params); }
+    }
     chat ??= { id: randomUUID(), title: shown.slice(0, 80), tool, action, params, sem: semId, createdAt: now, messages: [], quiz, ...(body.background && { background: true }) };
     chat.updatedAt = now;
     chat.messages.push({ role: "user", text: shown, prompt, at: now });
@@ -474,8 +487,8 @@ export function createAiApi(root: string, opts: AiApiOptions = {}): AiApi {
    * Background work, one AI run at a time: prep packs for assignments without one (on its own when the
    * app starts and after each rebuild) and, when asked (Sync now), notes for every week that has files
    * and no note (one run per course) and quizzes for every class with material and no quiz (one run
-   * per class, unless "autoQuiz": false), then sources for notes made before notes cited them (one run per
-   * note, once a day at most). An explicit request ignores "autoPrep": false and recent attempts.
+   * per class, unless "autoQuiz": false), then sources for notes and quizzes made before they cited the material (one run per
+   * note, once a day at most, or quiz, once a week). An explicit request ignores "autoPrep": false and recent attempts.
    */
   async function catchUp({ notes = false, force = false } = {}) {
     if (prep.busy) { prep.again = true; prep.notes ||= notes; prep.force ||= force; return; }
@@ -513,6 +526,9 @@ export function createAiApi(root: string, opts: AiApiOptions = {}): AiApi {
           // sources for notes made before notes cited their material (last: the rest matters more)
           ...(wantNotes ? needsSources(data, tried)
             .map((n) => ({ id: `sources:${n.code}/${n.slug}`, body: { action: "make-notes", params: { note: `${n.code}/${n.slug}` } } })) : []),
+          // and for quizzes made before their questions cited the material
+          ...(wantNotes ? needsQuizSources(data, tried)
+            .map((q) => ({ id: `quiz-sources:${q.id}`, body: { action: "make-quiz", params: { course: q.code, quiz: q.id } } })) : []),
         ];
         prep.queue = jobs.map((j) => j.id);
         prep.total = jobs.length; prep.done = 0; prep.error = null; prep.finished = [];
@@ -822,7 +838,7 @@ export function createAiApi(root: string, opts: AiApiOptions = {}): AiApi {
       if (!semId) throw new Error("no semester");
       const data = loadData(root, semId);
       const cfg = loadConfig(root);
-      todo = { notes: weeksWithoutNotes(data, data.courses).length, prep: needsPrep(root, semId, data).length, quizzes: cfg?.autoQuiz === false ? 0 : quizzesToMake(semId, data).length, sources: needsSources(data, readTried()).length };
+      todo = { notes: weeksWithoutNotes(data, data.courses).length, prep: needsPrep(root, semId, data).length, quizzes: cfg?.autoQuiz === false ? 0 : quizzesToMake(semId, data).length, sources: needsSources(data, readTried()).length + needsQuizSources(data, readTried()).length };
     } catch { /* no data yet */ }
     catchUp({ notes: true, force: true });
     return todo;
